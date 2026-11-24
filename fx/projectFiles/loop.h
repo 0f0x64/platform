@@ -374,6 +374,7 @@ struct hero_ : AliveCreation {
 	float railEndFlightTime = 0.0f;
 	float railEndStepConsumed = 0.0f;
 	int jumpSourceLine = -1;
+	XMVECTOR jumpForwardVelocity = XMVectorZero();
 	bool railEndFlight = false;
 	int railEndTargetLine = -1;
 	XMVECTOR departureVelocity = XMVectorZero();
@@ -712,6 +713,7 @@ struct hero_ : AliveCreation {
 		railEndStepConsumed = 0.0f;
 		railEndBraking = false;
 		jumpSourceLine = -1;
+		jumpForwardVelocity = XMVectorZero();
 		departureVelocity = tangent * speed;
 		lineTangent = tangent;
 		gravity.mode = true;
@@ -901,6 +903,11 @@ struct hero_ : AliveCreation {
 		return best;
 	}
 
+	float GetRailLandingSpeed(XMVECTOR approachVelocity, XMVECTOR tangent) const
+	{
+		return clamp(XMVectorGetX(XMVector3Dot(approachVelocity, tangent)), -maxSpeed, maxSpeed);
+	}
+
 	void CompleteRailEndLanding(XMVECTOR position, float alongSpeed)
 	{
 		pos = position;
@@ -933,7 +940,7 @@ struct hero_ : AliveCreation {
 		XMVECTOR flightDirection = XMVector3Normalize(departureVelocity);
 
 		float forwardOffset = XMVectorGetX(XMVector3Dot(landing.position - pos, flightDirection));
-		float alongSpeed = XMVectorGetX(XMVector3Dot(departureVelocity, landing.tangent));
+		float alongSpeed = GetRailLandingSpeed(departureVelocity, landing.tangent);
 		bool targetBehindFlight = forwardOffset < -RailForwardTolerance && !landing.touching && !landing.inFlightPlane;
 		float offsetAlongRail = XMVectorGetX(XMVector3Dot(pos - landing.position, landing.tangent));
 		bool passedForwardEnd = alongSpeed > 0.0f && lineLength - landing.alongPosition < RailGeometryEpsilon && offsetAlongRail > 0.0f;
@@ -1150,7 +1157,12 @@ struct hero_ : AliveCreation {
 				gravity.mode = false;
 				gravity.progress = 0.0f;
 				pos = endPos;
+				if (jumpSourceLine >= 0)
+					speed = GetRailLandingSpeed(jumpForwardVelocity, getSmoothTangent());
 				jumpSourceLine = -1;
+				jumpForwardVelocity = XMVectorZero();
+				jump = false;
+				jumpHeight = 0.0f;
 				respawnInProgress = false;
 				axisAngle = 0;
 				axisAngleSpeed = 0;
@@ -1257,6 +1269,7 @@ struct hero_ : AliveCreation {
 			railEndBrakeTime = 0.0f;
 			railEndBrakeSpeed = 0.0f;
 			jumpSourceLine = -1;
+			jumpForwardVelocity = XMVectorZero();
 			speed = 0.0f;
 			jump = false;
 			jumpHeight = 0.0f;
@@ -1521,6 +1534,8 @@ struct hero_ : AliveCreation {
 				gravity.progress = 0.0f;
 
 				speed *= airSpeedAmp;
+				// The airborne model can turn toward a rail without redirecting flight momentum.
+				jumpForwardVelocity = forwardVector * speed;
 
 				dx11::Audio::Play("Jump");
 			}
@@ -1551,7 +1566,7 @@ struct hero_ : AliveCreation {
 		// 3. ¿ƒ¿œ“»–Œ¬¿ÕÕ¿ﬂ ÀŒ√» ¿ œ≈–≈Ã≈Ÿ≈Õ»ﬂ
 		if (jump || gravity.mode)
 		{
-			XMVECTOR velocity = jumpHeight * upVector + forwardVector * speed * airSpeedAmp + rightVector * axisAngleSpeed;
+			XMVECTOR velocity = jumpHeight * upVector + jumpForwardVelocity + rightVector * axisAngleSpeed;
 			if (!TryStartRailEndFlightFromJump(velocity, deltaTime))
 				pos += velocity * deltaTime;
 		}
