@@ -307,6 +307,7 @@ struct hero_ : AliveCreation {
 	int lineIndex = 0;
 	float pointIndex = 0;
 	int lastLineIndex = 1; //id for previous line
+	bool switchedCrossingWhileHeld = false;
 	bool fellOffLine = false; // флаг для схода с линии(возможно railendfligth можно юзать)
 
 	float speedFactor = 1;
@@ -1904,6 +1905,120 @@ struct hero_ : AliveCreation {
 		//hero.axisAngle = 0;
 		//hero.axisAngleSpeed = 0;
 
+	}
+
+	bool TrySwitchAtCrossing(XMVECTOR cameraForward)
+	{
+		if (lineIndex < 0 || lineIndex >= Object::starLineList.lineCount) return false;
+		const auto& source = Object::starLineList.line[lineIndex];
+		if (source.pointCount < 2) return false;
+
+		const float reach = 2.0f;
+		const float reachSq = reach * reach;
+		const float contactRadius = GetRailContactRadius();
+		const float maxAlignment = 0.98f;
+
+		const int current = clamp((int)floorf(pointIndex), 0, source.pointCount - 2);
+		const XMVECTOR origin = XMVectorLerp(F2V(source.point[current]), F2V(source.point[current + 1]),
+			clamp(pointIndex - (float)current, 0.0f, 1.0f));
+		int first = current;
+		int last = current;
+		while (first > 0 && XMVectorGetX(XMVector3LengthSq(F2V(source.point[first]) - origin)) < reachSq)
+			--first;
+		while (last < source.pointCount - 2 && XMVectorGetX(XMVector3LengthSq(F2V(source.point[last + 1]) - origin)) < reachSq)
+			++last;
+
+		const XMVECTOR lookDirection = XMVector3Normalize(cameraForward);
+		RailTargetScore bestScore = {};
+		int targetLine = -1;
+		float targetPoint = 0.0f;
+		XMVECTOR targetPosition = XMVectorZero();
+
+		for (int i = 0; i < Object::starLineList.lineCount; ++i)
+		{
+			if (i == lineIndex) continue;
+			const auto& line = Object::starLineList.line[i];
+			if (line.aabbValid &&
+				(XMVectorGetX(origin) < line.aabbMin.x - reach || XMVectorGetX(origin) > line.aabbMax.x + reach ||
+				 XMVectorGetY(origin) < line.aabbMin.y - reach || XMVectorGetY(origin) > line.aabbMax.y + reach ||
+				 XMVectorGetZ(origin) < line.aabbMin.z - reach || XMVectorGetZ(origin) > line.aabbMax.z + reach))
+				continue;
+
+			for (int j = 0; j + 1 < line.pointCount; ++j)
+			{
+				const XMVECTOR start = F2V(line.point[j]);
+				const XMVECTOR segment = F2V(line.point[j + 1]) - start;
+				const float lengthSq = XMVectorGetX(XMVector3LengthSq(segment));
+				if (lengthSq < RailGeometryEpsilonSq) continue;
+				const float nearFraction = clamp(XMVectorGetX(XMVector3Dot(origin - start, segment)) / lengthSq, 0.0f, 1.0f);
+				if (XMVectorGetX(XMVector3LengthSq(start + segment * nearFraction - origin)) > reachSq) continue;
+				const XMVECTOR tangent = segment / sqrtf(lengthSq);
+				const float alignment = fabsf(XMVectorGetX(XMVector3Dot(lookDirection, tangent)));
+
+				for (int k = first; k <= last; ++k)
+				{
+					const XMVECTOR sourceStart = F2V(source.point[k]);
+					const XMVECTOR sourceSpan = F2V(source.point[k + 1]) - sourceStart;
+					const float sourceLengthSq = XMVectorGetX(XMVector3LengthSq(sourceSpan));
+					if (sourceLengthSq < RailGeometryEpsilonSq) continue;
+					const float sourceAlignment = fabsf(XMVectorGetX(XMVector3Dot(sourceSpan, tangent)));
+					if (sourceAlignment > maxAlignment * sqrtf(sourceLengthSq)) continue;
+
+					const float sourceTime = FindClosestRailApproachTime(
+						sourceSpan, sourceLengthSq, segment, lengthSq, sourceStart - start);
+					const XMVECTOR sourcePoint = sourceStart + sourceSpan * sourceTime;
+					const float fraction = clamp(XMVectorGetX(XMVector3Dot(sourcePoint - start, segment)) / lengthSq, 0.0f, 1.0f);
+					const XMVECTOR projected = start + segment * fraction;
+					const float separationSq = XMVectorGetX(XMVector3LengthSq(projected - sourcePoint));
+					const float distanceSq = XMVectorGetX(XMVector3LengthSq(projected - origin));
+					const float sourceDistanceSq = XMVectorGetX(XMVector3LengthSq(sourcePoint - origin));
+					if (separationSq > contactRadius * contactRadius || distanceSq > reachSq || sourceDistanceSq > reachSq) continue;
+
+					const RailTargetScore score = { distanceSq + separationSq, alignment, sourceDistanceSq };
+					if (targetLine >= 0 && !score.IsBetterThan(bestScore)) continue;
+					bestScore = score;
+					targetLine = i;
+					targetPoint = (float)j + fraction;
+					targetPosition = projected;
+				}
+			}
+		}
+
+		if (targetLine < 0) return false;
+		const XMVECTOR sourceTangent = getSmoothTangent();
+		lineIndex = targetLine;
+		pointIndex = targetPoint;
+		pos = posOnLine = targetPosition;
+		const XMVECTOR targetTangent = getSmoothTangent();
+		const float alongSpeed = speed * XMVectorGetX(XMVector3Dot(sourceTangent, targetTangent));
+		const float lookAlong = XMVectorGetX(XMVector3Dot(lookDirection, targetTangent));
+		const float lastPoint = (float)(Object::starLineList.line[targetLine].pointCount - 1);
+		if (pointIndex == 0.0f)
+			speed = fabsf(alongSpeed);
+		else if (pointIndex == lastPoint)
+			speed = -fabsf(alongSpeed);
+		else
+			speed = fabsf(lookAlong) > 0.1f ? copysignf(fabsf(alongSpeed), lookAlong) : alongSpeed;
+
+		const XMVECTOR retainedUp = upVector - targetTangent * XMVectorGetX(XMVector3Dot(upVector, targetTangent));
+		if (XMVectorGetX(XMVector3LengthSq(retainedUp)) > RailGeometryEpsilonSq)
+			SpreadLandingUpVector(lineIndex, (int)pointIndex, XMVector3Normalize(retainedUp));
+
+		axisAngle = 0.0f;
+		axisAngleSpeed = 0.0f;
+		railEndBraking = false;
+		return true;
+	}
+
+	void ProcessCrossingSwitch(bool requested, XMVECTOR cameraForward)
+	{
+		if (!requested)
+		{
+			switchedCrossingWhileHeld = false;
+			return;
+		}
+		if (switchedCrossingWhileHeld || gravity.mode || jump || isCharging) return;
+		switchedCrossingWhileHeld = TrySwitchAtCrossing(cameraForward);
 	}
 
 	void UpdateHeroOnLine(float deltaTime)
@@ -3781,9 +3896,11 @@ namespace Loop
 
 			// --- ПЕРЕМЕННЫЙ ШАГ (РЕНДЕР И РЕЛЬС) ---
 			// Обновляем позицию на рельсе с частотой кадров, чтобы совпадало с initPatches
-			if (!hero.dead && !hero.victory && !hero.gravity.mode)
+			if (!hero.dead && !hero.victory)
 			{
-				hero.UpdateHeroOnLine(deltaTime);
+				hero.ProcessCrossingSwitch((GetAsyncKeyState('F') & 0x8000) != 0,
+					gameCamera.finalCameraAt - gameCamera.finalCameraEye);
+				if (!hero.gravity.mode) hero.UpdateHeroOnLine(deltaTime);
 			}
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным
