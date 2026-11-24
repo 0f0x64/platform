@@ -35,14 +35,20 @@ namespace LineGeneration
         float endBend = 0;
         int samplesPerSegment = 17;
         std::uint32_t seed = 42;
+        // A positive overlap replaces a longitudinal gap with neighboring ends.
+        float gapOverlap = 0;
+        float gapLateralSeparation = 2;
 
         bool IsValid() const
         {
             return segmentCount >= 1 && segmentCount <= 4000 && gapCount >= 0 && gapCount < segmentCount &&
                    samplesPerSegment >= 5 && samplesPerSegment <= 2000 && std::isfinite(gapLength) && gapLength >= 0 &&
-                   (gapCount == 0 || gapLength > 0) && std::isfinite(minSegmentLength) && minSegmentLength > 0 &&
+                   (gapCount == 0 || gapLength > 0 || gapOverlap > 0) &&
+                   std::isfinite(minSegmentLength) && minSegmentLength > 0 &&
                    std::isfinite(maxSegmentLength) && maxSegmentLength >= minSegmentLength && std::isfinite(overlap) &&
-                   overlap >= 0 && overlap < minSegmentLength && std::isfinite(endBend) && endBend >= 0;
+                   overlap >= 0 && overlap < minSegmentLength && std::isfinite(endBend) && endBend >= 0 &&
+                   std::isfinite(gapOverlap) && gapOverlap >= 0 && gapOverlap < minSegmentLength &&
+                   std::isfinite(gapLateralSeparation) && gapLateralSeparation > 0;
         }
     };
 
@@ -66,13 +72,15 @@ namespace LineGeneration
         const double minLength = settings.minSegmentLength;
         const double maxLength = settings.maxSegmentLength;
         const int overlapCount = settings.segmentCount - 1 - settings.gapCount;
-        double remainingLength = distance - settings.gapCount * static_cast<double>(settings.gapLength) +
+        const double gapAdvance = settings.gapOverlap > 0 ? -settings.gapOverlap : settings.gapLength;
+        const double gapOffset = settings.gapOverlap > 0 ? settings.gapLateralSeparation * 0.5 : 0.0;
+        double remainingLength = distance - settings.gapCount * gapAdvance +
                                  overlapCount * static_cast<double>(settings.overlap);
-        /*if (remainingLength < settings.segmentCount * minLength || remainingLength > settings.segmentCount * maxLength)
+        if (settings.gapCount > 0 && gapOffset > 0 &&
+            (remainingLength < settings.segmentCount * minLength || remainingLength > settings.segmentCount * maxLength))
         {
             return false;
         }
-        */
 
         std::mt19937 random(settings.seed);
         const auto nextRandom = [&] { return static_cast<double>(random()) / (std::mt19937::max)(); };
@@ -104,6 +112,8 @@ namespace LineGeneration
             const double low = (std::max)(minLength, remainingLength - remainingSegments * maxLength);
             const double high = (std::min)(maxLength, remainingLength - remainingSegments * minLength);
             const double length = remainingSegments == 0 ? remainingLength : low + nextRandom() * (high - low);
+            const double startOffset = segmentIndex > 0 && gapMask[segmentIndex - 1] ? gapOffset : 0.0;
+            const double endOffset = remainingSegments > 0 && gapMask[segmentIndex] ? -gapOffset : 0.0;
             Segment segment;
             segment.points.reserve(settings.samplesPerSegment);
             for (int sampleIndex = 0; sampleIndex < settings.samplesPerSegment; ++sampleIndex)
@@ -111,9 +121,11 @@ namespace LineGeneration
                 const double t = static_cast<double>(sampleIndex) / (settings.samplesPerSegment - 1);
                 const double along = (cursor + length * t) / distance;
                 const double bend = settings.endBend * length * 4 * t * (1 - t) * (1 - 2 * t);
-                Position point{static_cast<float>(start.x + dx * along + nx * bend),
-                    static_cast<float>(start.y + dy * along + ny * bend),
-                    static_cast<float>(start.z + dz * along + nz * bend)};
+                const double blend = t * t * (3 - 2 * t);
+                const double lateral = bend + startOffset + (endOffset - startOffset) * blend;
+                Position point{static_cast<float>(start.x + dx * along + nx * lateral),
+                    static_cast<float>(start.y + dy * along + ny * lateral),
+                    static_cast<float>(start.z + dz * along + nz * lateral)};
                 if (!point.IsFinite() || (!segment.points.empty() && point == segment.points.back()))
                 {
                     return false;
@@ -126,7 +138,7 @@ namespace LineGeneration
             cursor += length;
             if (remainingSegments > 0)
             {
-                cursor += gapMask[segmentIndex] ? settings.gapLength : -settings.overlap;
+                cursor += gapMask[segmentIndex] ? gapAdvance : -settings.overlap;
             }
         }
         result.front().points.front() = start;

@@ -7307,7 +7307,8 @@ inline bool BuildGeminiLocation()
 	s.gapLength = 6.0f;
 	s.minSegmentLength = 4.0f;
 	s.maxSegmentLength = 200.0f;  // с запасом под самые длинные связи
-	s.overlap = 0.8f;
+	s.gapOverlap = 3.0f;
+	s.gapLateralSeparation = 2.0f;
 	s.endBend = 0.04f;
 	s.samplesPerSegment = 17;
 	s.seed = SEED;
