@@ -6,7 +6,8 @@ namespace Enemies
 {
     struct QueenConfig
     {
-        float health = 350.0f;
+        //float health = 350.0f; 
+        float health = 50.0f; //dlya testa postavil 50
         float radius = 1.8f;
         float patrolRadius = 2.0f;
         float patrolSpeed = 0.8f;

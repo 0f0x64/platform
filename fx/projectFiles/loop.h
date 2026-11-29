@@ -48,7 +48,9 @@ struct AliveCreation {
 #include "enemies/enemyRenderer.h"
 
 struct inputController_ {
-	
+
+	bool enabled = true; // flag upravlenia
+
 	struct {
 		float yaw = 0.0f;
 		float pitch = 0.0f;
@@ -56,8 +58,13 @@ struct inputController_ {
 		bool isInitialized = false;
 		float skeletonYaw = 0.0f;
 
-		void processInput()
+		void processInput(bool isEnabled)
 		{
+			if (!isEnabled) {
+				isInitialized = false; // Сбрасываем, чтобы при повторном включении камера не дёрнулась
+				return;
+			}
+
 			RECT rect;
 			GetWindowRect(hWnd, &rect);
 
@@ -225,32 +232,32 @@ struct inputController_ {
 
 	bool isForwardPressed()
 	{
-		return GetAsyncKeyState('W');
+		return enabled && GetAsyncKeyState('W');
 	}
 
 	bool isBackwardPressed()
 	{
-		return GetAsyncKeyState('S');
+		return enabled && GetAsyncKeyState('S');
 	}
 
 	bool isRightPressed()
 	{
-		return GetAsyncKeyState('D');
+		return enabled && GetAsyncKeyState('D');
 	}
 
 	bool isLeftPressed()
 	{
-		return GetAsyncKeyState('A');
+		return enabled && GetAsyncKeyState('A');
 	}
 
 	bool isLMBPressed()
 	{
-		return GetAsyncKeyState(VK_LBUTTON);
+		return enabled && GetAsyncKeyState(VK_LBUTTON);
 	}
 
 	bool isRMBPressed()
 	{
-		return GetAsyncKeyState(VK_RBUTTON);
+		return enabled && GetAsyncKeyState(VK_RBUTTON);
 	}
 
 	bool jumpKeyIsDown = false;
@@ -259,7 +266,7 @@ struct inputController_ {
 
 	bool isJumpPressed()
 	{
-		return GetAsyncKeyState(VK_SPACE);
+		return enabled && GetAsyncKeyState(VK_SPACE);
 	}
 
 };
@@ -3436,7 +3443,7 @@ namespace Loop
 		Compose();
 
 	}
-
+	/*
 	void CheckVictoryTrigger() //check if player collides with victory trigger
 	{
 		if (hero.victory)
@@ -3465,6 +3472,22 @@ namespace Loop
 
 			dx11::Audio::Play("Game_Win");
 
+			Log("PLAYER VICTORY!\n");
+		}
+	}
+	*/
+	void CheckVictory()
+	{
+
+		if (hero.victory || hero.dead)
+			return;
+
+		if (!enemySystem.IsQueenAlive())
+		{
+			hero.victory = true;
+			inputController.enabled = false;
+			ShowCursor(TRUE);
+			dx11::Audio::Play("Game_Win");
 			Log("PLAYER VICTORY!\n");
 		}
 	}
@@ -3732,7 +3755,7 @@ namespace Loop
 
 		if (GetActiveWindow() == hWnd && gameCam && !gameUiCapturesInput)
 		{
-			inputController.mouse.processInput();
+			inputController.mouse.processInput(true);
 			hero.Respawn();
 
 			const float FIXED_DT = 1.0f / 60.0f;
@@ -3768,7 +3791,8 @@ namespace Loop
 
 				enemySystem.Update(FIXED_DT, hero.collider, hero);
 
-				CheckVictoryTrigger();
+				//CheckVictoryTrigger();
+				CheckVictory();
 				CheckPlayerEnemyCollisions();
 
 				// Камеру тоже убрали отсюда
