@@ -3772,7 +3772,7 @@ namespace Loop
 				CheckPlayerEnemyCollisions();
 
 				// Камеру тоже убрали отсюда
-				// gameCamera.Update(FIXED_DT); 
+				gameCamera.Update(FIXED_DT); 
 
 				processAmbient();
 
@@ -3787,7 +3787,7 @@ namespace Loop
 			}
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным
-			gameCamera.Update(deltaTime);
+			// gameCamera.Update(deltaTime);
 
 			ConstBuf::interp::UpdateTweens(deltaTime);
 			collision::UpdateColliders();
