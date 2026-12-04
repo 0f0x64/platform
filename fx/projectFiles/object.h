@@ -3052,7 +3052,7 @@ namespace Object {
 	}
 
 	// Постобработка линии: зафиксированные концы + искривления в середине.
-	void PostProcessLine(starline& line, double coefficient) // <-- float изменён на double
+	void PostProcessLine(starline& line, double coefficient=0) // <-- float изменён на double
 	{
 		// Защита от вырожденных линий (нужно хотя бы 4 точки для волн и сглаживания)
 		// и от нулевого/отрицательного коэффициента искажений.
@@ -5736,13 +5736,13 @@ namespace Object {
 		//------------end user space---------------
 		//-----------------------------------------
 
-		double tSec = timer::GetCounter() * 0.001;    // секунды
-		double lineDistortion = 2.0 + 0.45 * sin(tSec * 0.25); // таймер
+		//double tSec = timer::GetCounter() * 0.001;    // секунды
+		//double lineDistortion = 2.0 + 0.45 * sin(tSec * 0.25); // таймер
 
 		for (int j = 0; j < starLineList.lineCount; j++)
 		{
 			smoothStarline(starLineList.line[j]);
-			PostProcessLine(starLineList.line[j], lineDistortion);
+			//PostProcessLine(starLineList.line[j], lineDistortion);
 			BuildLineAABB(starLineList.line[j]);
 			//Starline(starLineList.line[j], 3*12. / starLineList.line[j].basePointCount);
 		}
