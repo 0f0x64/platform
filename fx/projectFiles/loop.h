@@ -3772,7 +3772,11 @@ namespace Loop
 				CheckPlayerEnemyCollisions();
 
 				// Камеру тоже убрали отсюда
-				gameCamera.Update(FIXED_DT); 
+				if (!hero.dead && !hero.victory && !hero.gravity.mode)
+				{
+					hero.UpdateHeroOnLine(FIXED_DT);
+				}
+				gameCamera.Update(FIXED_DT);
 
 				processAmbient();
 
@@ -3781,10 +3785,7 @@ namespace Loop
 
 			// --- ПЕРЕМЕННЫЙ ШАГ (РЕНДЕР И РЕЛЬС) ---
 			// Обновляем позицию на рельсе с частотой кадров, чтобы совпадало с initPatches
-			if (!hero.dead && !hero.victory && !hero.gravity.mode)
-			{
-				hero.UpdateHeroOnLine(deltaTime);
-			}
+			
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным
 			// gameCamera.Update(deltaTime);
