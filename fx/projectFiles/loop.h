@@ -302,6 +302,7 @@ struct hero_ : AliveCreation {
 	XMVECTOR rightVector = { 1.0f, 0.0f, 0.0f, 0.0f };
 	XMVECTOR lineTangent = { 0.0f, 0.0f, 1.0f, 0.0f };
 	XMVECTOR landingUp = { 0.0f, 1.0f, 0.0f, 0.0f };
+	int landingUpLine = -1;
 
 	float startAirDistance = 0;
 	int lineIndex = 0;
@@ -477,18 +478,25 @@ struct hero_ : AliveCreation {
 		// ====================================================================
 
 		// 1. Считаем чистый геометрический вектор от линии к игроку
-		XMVECTOR lineToHero = XMVectorSubtract(startPos, endPos);
-		XMVECTOR geomLandingUp = XMVector3Normalize(lineToHero);
-
-		// Если векторы совпали (игрок строго на линии), берем дефолт
-		if (XMVector3Less(XMVector3LengthEst(lineToHero), XMVectorSet(0.001f, 0.001f, 0.001f, 0.001f))) {
-			geomLandingUp = upVector;
+		XMVECTOR lineToFeet = XMVectorSubtract(startPos, endPos);
+		float currentDistance = XMVectorGetX(XMVector3Length(lineToFeet));
+		XMVECTOR upReference = upVector;
+		XMVECTOR lineToHero = lineToFeet;
+		if (!respawnInProgress)
+		{
+			const float bodyCenterOffset = yOffset / 1000.0f;
+			const XMVECTOR railUp = upVector - segmentTangent * XMVectorGetX(XMVector3Dot(upVector, segmentTangent));
+			const float feetOffset = XMVectorGetX(XMVector3Dot(lineToFeet, railUp));
+			const float bodyOffset = bodyCenterOffset * XMVectorGetX(XMVector3LengthSq(railUp));
+			// Keep the approaching side as attraction pulls the feet across the body-center threshold.
+			if (landingUpLine == lineIdx && fabsf(feetOffset) <= bodyOffset)
+				upReference = landingUp;
+			lineToHero += upReference * bodyCenterOffset;
 		}
+		XMVECTOR geomLandingUp = XMVector3Normalize(lineToHero);
+		if (XMVectorGetX(XMVector3LengthSq(lineToHero)) < 0.000001f)
+			geomLandingUp = upReference;
 
-		// 2. Вычисляем текущую физическую дистанцию
-		float currentDistance = XMVectorGetX(XMVector3Length(lineToHero));
-
-		// Параметры зоны интерполяции (настрой под масштаб своего мира)
 		const float START_STABILIZE_DIST = 2.5f; // На этой дистанции начинаем подмешивать upVector героя
 		const float END_STABILIZE_DIST = 0.1f;   // На этой дистанции полностью переходим на upVector героя
 
@@ -502,7 +510,7 @@ struct hero_ : AliveCreation {
 
 		// 3. Смешиваем геометрический вектор с апвектором героя
 		// Перед смешиванием проверяем полярность, чтобы Lerp не пошел через ноль при переворотах
-		XMVECTOR targetHeroUp = upVector;
+		XMVECTOR targetHeroUp = upReference;
 		if (XMVectorGetX(XMVector3Dot(geomLandingUp, targetHeroUp)) < 0.0f) {
 			targetHeroUp = XMVectorNegate(targetHeroUp);
 		}
@@ -528,6 +536,7 @@ struct hero_ : AliveCreation {
 
 		// Запускаем волну распространения по ломаной линии
 		SpreadLandingUpVector(lineIdx, currIdx, finalLandingUp);
+		landingUpLine = lineIdx;
 
 		return finalLandingUp;
 	}
@@ -682,6 +691,7 @@ struct hero_ : AliveCreation {
 	void ReleaseRailEndTarget()
 	{
 		railEndTargetLine = -1;
+		landingUpLine = -1;
 		gravity.progress = 0.0f;
 		gravity.acceleratedT = 0.0f;
 	}
@@ -709,6 +719,7 @@ struct hero_ : AliveCreation {
 	{
 		railEndFlight = true;
 		railEndTargetLine = -1;
+		landingUpLine = -1;
 		railEndFlightTime = 0.0f;
 		railEndStepConsumed = 0.0f;
 		railEndBraking = false;
@@ -1260,6 +1271,7 @@ struct hero_ : AliveCreation {
 			dx11::Audio::Play("Player_Spawn");
 
 			respawnInProgress = true;
+			landingUpLine = -1;
 			railEndFlight = false;
 			railEndTargetLine = -1;
 			departureVelocity = XMVectorZero();
@@ -1529,6 +1541,7 @@ struct hero_ : AliveCreation {
 
 				jump = true;
 				jumpSourceLine = lineIndex;
+				landingUpLine = -1;
 				railEndBraking = false;
 				gravity.mode = true;
 				gravity.progress = 0.0f;
