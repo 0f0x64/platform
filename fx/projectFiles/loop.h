@@ -4223,11 +4223,11 @@ namespace Loop
 			Object::MeshAsset* shieldMeshAsset = new Object::MeshAsset;
 
 			heroMeshAsset->LoadGeometry("..//fx//projectFiles//A-Pose.glb");
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Idle.glb", true); // 1 Бездействие
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Landing_Misha.glb", true); // 2 Присяд
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Walk.glb", true); // 3 Ходьба
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Run.glb", true); // 4 Бег
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Falling.glb", true); // 5 Падение
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Aspid_Idle_Polish.glb", true); // 1 Бездействие
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Jump_start.glb", true); // 2 Присяд
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Roling_Aspid.glb", true); // 3 Ходьба
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Roling_Aspid.glb", true); // 4 Бег
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Soaring_Aspid_Polish.glb", true); // 5 Падение
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Braking.glb", true); // 6 Торможение
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//TurnAroundRight.glb", true); // 7 Разворот через правое плечо
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Sliding.glb", true); // 8 Скольжение
@@ -4235,7 +4235,7 @@ namespace Loop
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Bow_shot.glb", true); // 10 Выстрел из лука
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Shield_Block_Start_Aspid.glb", true); // 11 Начало блока
 			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Shield_Block_Hold_Aspid.glb", true); // 12 Удержание блока
-			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Rolling.glb", true); // 13 Бег с скольжением
+			heroMeshAsset->LoadAnimationFile("..//fx//projectFiles//Walk_Aspid_2.glb", true); // 13 Бег с скольжением
 
 			arrowMeshAsset->LoadGeometry("..//fx//projectFiles//Arrow.glb");
 			sphereMeshAsset->LoadGeometry("..//fx//projectFiles//Sphere.glb");
@@ -4255,8 +4255,10 @@ namespace Loop
 			hero.mesh.playStates[2].speed = 0.0f;
 			hero.mesh.playStates[2].weight = 100000.0f;
 
+			hero.mesh.playStates[3].speed = 0.1f;
 			hero.mesh.playStates[3].looped = true;
 
+			hero.mesh.playStates[4].speed = 0.2f;
 			hero.mesh.playStates[4].looped = true;
 
 			hero.mesh.playStates[5].looped = true;
@@ -4284,6 +4286,8 @@ namespace Loop
 			hero.mesh.playStates[12].speed = 0.5f;
 			hero.mesh.playStates[12].looped = true;
 
+			hero.mesh.playStates[13].weight = 100000000.0f;
+			hero.mesh.playStates[13].speed = 1000.0f;
 			hero.mesh.playStates[13].looped = true;
 
 			hero.bowMesh.playStates[0].looped = true;
