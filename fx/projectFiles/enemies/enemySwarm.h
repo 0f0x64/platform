@@ -5,6 +5,12 @@
 
 namespace Enemies
 {
+    enum class SwarmRole
+    {
+        Escort,
+        Attacker
+    };
+
     struct SwarmConfig
     {
         float cloudRadius = 1.2f;
@@ -20,9 +26,9 @@ namespace Enemies
 
         bool IsValid() const
         {
-            const float values[] = {cloudRadius,     cloudSpeed,      memberSpeed,    detectionRadius,
+            const float values[] = { cloudRadius,     cloudSpeed,      memberSpeed,    detectionRadius,
                                     surroundRadius,  surroundTimeout, chargeDuration, cooldownDuration,
-                                    damagePerMember, maxAttackDamage};
+                                    damagePerMember, maxAttackDamage };
             for (float value : values)
             {
                 if (!std::isfinite(value) || value <= 0)
@@ -49,6 +55,9 @@ namespace Enemies
         float4 home{};
         float4 center{};
         SwarmConfig config;
+        SwarmRole role = SwarmRole::Attacker;
+        float escortOrbitAngle = 0.0f;
+        float escortOrbitRadius = 3.5f;
         SwarmState state = SwarmState::Idle;
         float time = 0;
         float stateTime = 0;
@@ -83,7 +92,7 @@ namespace Enemies
         }
 
         void Update(std::vector<Enemy>& enemies, collision::SphereCollider* player, AliveCreation& hero,
-                    float deltaTime)
+            float deltaTime, const float4* queenPosition = nullptr)
         {
             if (!IsAlive(enemies))
             {
@@ -92,6 +101,23 @@ namespace Enemies
             }
             time += deltaTime;
             stateTime += deltaTime;
+
+            if (role == SwarmRole::Escort)
+            {
+                ChangeState(SwarmState::Idle, enemies);
+                if (queenPosition)
+                {
+                    escortOrbitAngle = fmodf(escortOrbitAngle + deltaTime * 0.9f, 6.28318531f);
+                    const float4 orbitOffset{ cosf(escortOrbitAngle) * escortOrbitRadius,
+                                             sinf(escortOrbitAngle * 1.5f) * 0.6f,
+                                             sinf(escortOrbitAngle) * escortOrbitRadius, 0 };
+                    home = *queenPosition + orbitOffset;
+                }
+                center = MovePoint(center, home, config.cloudSpeed * 2.0f * deltaTime);
+                UpdateCloud(enemies, deltaTime);
+                return;
+            }
+
             const bool hasTarget = player && player->isTouchable && hero.health > 0;
             const float targetDistance = hasTarget ? length3(player->position - center) : INFINITY;
             if (!hasTarget || targetDistance > config.detectionRadius * 1.5f)
@@ -136,7 +162,7 @@ namespace Enemies
                         1.0f - 2.0f * (static_cast<float>(slot) + 0.5f) / static_cast<float>(aliveCount);
                     const float radius = sqrtf((std::max)(0.0f, 1.0f - height * height));
                     const float angle = static_cast<float>(slot++) * 2.39996323f + phase;
-                    const float4 offset{cosf(angle) * radius, height, sinf(angle) * radius, 0};
+                    const float4 offset{ cosf(angle) * radius, height, sinf(angle) * radius, 0 };
                     const float4 target = player->position + offset * config.surroundRadius;
                     enemy.MoveTowards(target, config.memberSpeed, deltaTime);
                     ready = ready && length3(enemy.position - target) < 0.35f;
@@ -188,7 +214,7 @@ namespace Enemies
             }
         }
 
-      private:
+    private:
         void ChangeState(SwarmState next, std::vector<Enemy>& enemies)
         {
             if (state == next)
@@ -216,9 +242,9 @@ namespace Enemies
                     continue;
                 }
                 const float seed = phase + static_cast<float>(slot) * 2.39996323f;
-                float4 offset{sinf(time * 0.73f + seed) + 0.4f * sinf(time * 1.31f - seed),
+                float4 offset{ sinf(time * 0.73f + seed) + 0.4f * sinf(time * 1.31f - seed),
                               sinf(time * 0.91f + seed * 1.7f),
-                              cosf(time * 0.63f - seed) + 0.4f * sinf(time * 1.13f + seed), 0};
+                              cosf(time * 0.63f - seed) + 0.4f * sinf(time * 1.13f + seed), 0 };
                 const float magnitude = length3(offset);
                 if (magnitude > 1)
                 {
