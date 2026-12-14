@@ -276,6 +276,11 @@ struct inputController_ {
 		return GetAsyncKeyState('A');
 	}
 
+	bool isShiftPressed()
+	{
+		return GetAsyncKeyState(VK_LSHIFT);
+	}
+
 	bool isLMBPressed()
 	{
 		return GetAsyncKeyState(VK_LBUTTON);
@@ -421,6 +426,116 @@ struct hero_ : AliveCreation {
 
 	bool firstRun = true;
 	bool respawnInProgress = true;
+
+	bool isDashing = false;
+	bool prevIsDashing = false;
+	float dashLineAccel = 30;
+	float dashSlowing = dashLineAccel * 2;
+	float dashAirAcces = 20;
+	float airDashCharge = true;
+
+	void ProcessDash(const XMMATRIX& camMatrix)
+	{
+		isDashing = inputController.isShiftPressed();
+
+		if (!isDashing && prevIsDashing) {
+			XMVECTOR dashVector = XMVECTOR();
+
+			if (!gravity.mode) {
+				bool sideButtonPressed = false;
+
+				if (inputController.isRightPressed())
+				{
+					dashVector = rightVector * sign(speedFactor);
+
+					sideButtonPressed = true;
+				}
+				else if (inputController.isLeftPressed())
+				{
+					dashVector = -rightVector * sign(speedFactor);
+
+					sideButtonPressed = true;
+				}
+
+				if (sideButtonPressed) {
+					if (inputController.isForwardPressed() && sign(speed) == -1.0f * sign(speedFactor))
+					{
+						dashVector += forwardVector * sign(speedFactor);
+					}
+					else if (inputController.isBackwardPressed() && sign(speed) == sign(speedFactor))
+					{
+						dashVector -= forwardVector * sign(speedFactor);
+					}
+					else {
+						dashVector += forwardVector * sign(speed);
+					}
+
+					dashVector = XMVector3Normalize(dashVector);
+
+					railStepTimeLeft = 0.0f;
+					jump = true;
+					jumpSourceLine = lineIndex;
+					landingUpLine = -1;
+					railEndBraking = false;
+					gravity.mode = true;
+					gravity.progress = 0.0f;
+					axisAngleSpeed = 0.0f;
+					departureVelocity = XMVECTOR();
+
+					// The airborne model can turn toward a rail without redirecting flight momentum.
+					jumpForwardVelocity = dashVector * dashAirAcces;
+				}
+				else {
+					if (inputController.isForwardPressed())
+					{
+						speed = dashLineAccel * sign(speedFactor);
+					}
+					else if (inputController.isBackwardPressed())
+					{
+						speed = -dashLineAccel * sign(speedFactor);
+					}
+				}
+			}
+			else if (airDashCharge) {
+				airDashCharge = false;
+
+				if (inputController.isRightPressed())
+				{
+					dashVector = F2V(GetRightVectorFromMatrix(camMatrix));
+				}
+				else if (inputController.isLeftPressed())
+				{
+					dashVector = -F2V(GetRightVectorFromMatrix(camMatrix));
+				}
+
+				if (inputController.isForwardPressed())
+				{
+					dashVector += F2V(GetLookVectorFromMatrix(camMatrix));
+				}
+				else if (inputController.isBackwardPressed())
+				{
+					dashVector -= F2V(GetLookVectorFromMatrix(camMatrix));
+				}
+
+				dashVector = XMVector3Normalize(dashVector);
+
+				railStepTimeLeft = 0.0f;
+				jump = true;
+				jumpSourceLine = lineIndex;
+				landingUpLine = -1;
+				railEndBraking = false;
+				gravity.mode = true;
+				gravity.progress = 0.0f;
+				axisAngleSpeed = 0.0f;
+
+				// The airborne model can turn toward a rail without redirecting flight momentum.
+				jumpForwardVelocity = dashVector * dashAirAcces;
+			}
+
+		}
+
+		prevIsDashing = isDashing;
+	}
 		
 	void SpreadLandingUpVector(int lineIndex, int landingPointIdx, XMVECTOR correctLandingUp)
 	{
@@ -764,8 +879,13 @@ struct hero_ : AliveCreation {
 		railEndStepConsumed = 0.0f;
 		railEndBraking = false;
 		jumpSourceLine = -1;
-		jumpForwardVelocity = XMVectorZero();
-		departureVelocity = tangent * speed;
+		if (gravity.mode) {
+			departureVelocity = tangent * 0;
+		}
+		else {
+			jumpForwardVelocity = XMVectorZero();
+			departureVelocity = tangent * speed;
+		}
 		lineTangent = tangent;
 		gravity.mode = true;
 		gravity.progress = 0.0f;
@@ -1253,6 +1373,8 @@ struct hero_ : AliveCreation {
 				mesh.StopAnimation(8);
 				mesh.PlayAnimation(6);
 			}
+
+			airDashCharge = true;
 		}
 
 		float landindDur = .5;
@@ -1512,7 +1634,7 @@ struct hero_ : AliveCreation {
 
 	void ProcessJump(float deltaTime)
 	{
-		if (railEndFlight) return;
+		//if (railEndFlight) return;
 
 		// Настройки баланса зарядки (ПЕРЕВЕДЕНЫ В МИЛЛИСЕКУНДЫ)
 		const float MIN_JUMP_IMPULSE = jumpStartImpulse / 20.0f;
@@ -1698,50 +1820,52 @@ struct hero_ : AliveCreation {
 
 		bool pressingMove = false;
 		
-		// TODO При нажатии кнопки вперед, а потом при развороте больше одного раза звук торможения больше не проигрывается
-		if (inputController.isForwardPressed())
-		{
-			// Плавный разгон вперед с учетом знака камеры
-			if (sign(speed) == -1.0f * sign(speedFactor) && fabsf(speed) > 0.2f)
+		if (!isDashing) {
+			// TODO При нажатии кнопки вперед, а потом при развороте больше одного раза звук торможения больше не проигрывается
+			if (inputController.isForwardPressed())
 			{
-				float dt = deltaTime / (1. / 6.);
-				speed *= pow(autoBrake, dt);
+				// Плавный разгон вперед с учетом знака камеры
+				if (sign(speed) == -1.0f * sign(speedFactor) && fabsf(speed) > 0.2f)
+				{
+					float dt = deltaTime / (1. / 6.);
+					speed *= pow(autoBrake, dt);
 
-				if (!brakingSound) {
-					brakingSound = true;
-					dx11::Audio::Play("Braking", false, 0.5f);
+					if (!brakingSound) {
+						brakingSound = true;
+						dx11::Audio::Play("Braking", false, 0.5f);
+					}
+					mesh.PlayAnimation(6);
 				}
-				mesh.PlayAnimation(6);
-			}
-			else {
-				speed += accel * sign(speedFactor) * deltaTime;
+				else {
+					speed += accel * sign(speedFactor) * deltaTime;
 
-				mesh.StopAnimation(6);
-			}
+					mesh.StopAnimation(6);
+				}
 
-			pressingMove = true;
-		}
-		if (inputController.isBackwardPressed())
-		{
-			// Плавный разгон назад с учетом знака камеры
-			if (sign(speed) == sign(speedFactor) && fabsf(speed) > 0.2f)
+				pressingMove = true;
+			}
+			if (inputController.isBackwardPressed())
 			{
-				float dt = deltaTime / (1. / 6.);
-				speed *= pow(autoBrake, dt);
+				// Плавный разгон назад с учетом знака камеры
+				if (sign(speed) == sign(speedFactor) && fabsf(speed) > 0.2f)
+				{
+					float dt = deltaTime / (1. / 6.);
+					speed *= pow(autoBrake, dt);
 
-				if (!brakingSound) {
-					brakingSound = true;
-					dx11::Audio::Play("Braking", false, 0.5f);
+					if (!brakingSound) {
+						brakingSound = true;
+						dx11::Audio::Play("Braking", false, 0.5f);
+					}
+					mesh.PlayAnimation(6);
 				}
-				mesh.PlayAnimation(6);
-			}
-			else {
-				speed -= accel * sign(speedFactor) * deltaTime;
+				else {
+					speed -= accel * sign(speedFactor) * deltaTime;
 
-				mesh.StopAnimation(6);
-			}
+					mesh.StopAnimation(6);
+				}
 
-			pressingMove = true;
+				pressingMove = true;
+			}
 		}
 
 		// Если ни одна кнопка движения не нажата — плавно тормозим (автобрейк)
@@ -1781,8 +1905,11 @@ struct hero_ : AliveCreation {
 		}
 
 		// Жесткий зажим скорости в максимальные рамки
-		speed = clamp(speed, -maxSpeed, maxSpeed);
 		float absSpeed = fabsf(speed);
+		if (absSpeed > maxSpeed) {
+			speed = max(maxSpeed, absSpeed - dashSlowing * deltaTime) * sign(speed);
+		}
+		//speed = clamp(speed, -maxSpeed, maxSpeed);
 
 		if (mesh.playStates[8].isPlaying || mesh.playStates[2].isPlaying) {
 			dx11::Audio::SetVolume(glideVoice, absSpeed / maxSpeed);
@@ -1830,6 +1957,8 @@ struct hero_ : AliveCreation {
 
 	void ProcessAxisRotation(float deltaTime)
 	{
+		if (isDashing) return;
+
 		bool pressingRotation = false;
 		if (inputController.isLeftPressed())
 		{
@@ -2636,6 +2765,8 @@ struct gameCamera_ {
 	XMVECTOR finalCameraAt = XMVectorZero();
 	XMVECTOR finalCameraUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
 
+	XMMATRIX rotationMatrix = XMMatrixIdentity();
+
 	XMVECTOR GetWorldLookDirection() const
 	{
 		const float pitch = inputController.mouse.pitch;
@@ -2771,6 +2902,13 @@ struct gameCamera_ {
 		// Смещаем точку фокуса и позицию глаза камеры параллельно вдоль экрана
 		finalCameraAt = XMVectorAdd(finalCameraAt, localScreenVerticalOffset);
 		finalCameraEye = XMVectorAdd(finalCameraEye, localScreenVerticalOffset);
+
+		rotationMatrix = XMMatrixSet(
+			XMVectorGetX(camRight), XMVectorGetY(camRight), XMVectorGetZ(camRight), 0.0f,
+			XMVectorGetX(exactUp), XMVectorGetY(exactUp), XMVectorGetZ(exactUp), 0.0f,
+			XMVectorGetX(camForward), XMVectorGetY(camForward), XMVectorGetZ(camForward), 0.0f,
+			0.0f, 0.0f, 0.0f, 1.0f
+		);
 
 		XMMATRIX viewMatrix = calcCameraMatrix(camRight, exactUp, camForward, finalCameraEye);
 
@@ -4077,6 +4215,8 @@ namespace Loop
 				if (!hero.dead && !hero.victory) {
 					hero.pathControl.Process();
 					if (!hero.gravity.mode) hero.UpdateForwardInput(gameCamera.GetWorldLookDirection());
+
+					hero.ProcessDash(gameCamera.rotationMatrix);
 					hero.ProcessMove(FIXED_DT);
 					hero.ProcessJump(FIXED_DT);
 
