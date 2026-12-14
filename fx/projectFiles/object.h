@@ -7323,7 +7323,7 @@ inline bool BuildGeminiLocation()
 	s.gapOverlap = 3.0f;
 	s.gapLateralSeparation = 2.0f;
 	s.endBend = 0.04f;
-	s.gapBend = 0.2f;
+	s.gapBend = 0.25f;
 	s.samplesPerSegment = 17;
 	s.seed = SEED;
 
