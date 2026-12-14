@@ -217,7 +217,7 @@ struct inputController_ {
 					animationProgress = 1.0f - animationProgress;
 				clip.currentTime = (1.0f - animationProgress) * clip.duration;
 				heroRotateAngleAnim = PI * animationProgress;
-				frame += 1.0f;
+				frame += deltaTime * 60.0f;
 
 				if (frame >= static_cast<float>(frames))
 				{
@@ -287,8 +287,10 @@ struct inputController_ {
 	}
 
 	bool jumpKeyIsDown = false;
-	double jumpKeyDownTime = 0.0;
-	double jumpKeyUpTime = 0.0;
+	bool jumpReleased = false;
+	DWORD jumpKeyDownTime = 0;
+	DWORD releasedJumpDownTime = 0;
+	DWORD jumpKeyUpTime = 0;
 
 	bool isJumpPressed()
 	{
@@ -334,6 +336,7 @@ struct hero_ : AliveCreation {
 	XMVECTOR upVector = { 0.0f, 1.0f, 0.0f, 0.0f };
 	XMVECTOR rightVector = { 1.0f, 0.0f, 0.0f, 0.0f };
 	XMVECTOR lineTangent = { 0.0f, 0.0f, 1.0f, 0.0f };
+	XMVECTOR railUp = { 0.0f, 1.0f, 0.0f, 0.0f };
 	XMVECTOR landingUp = { 0.0f, 1.0f, 0.0f, 0.0f };
 	int landingUpLine = -1;
 
@@ -341,7 +344,8 @@ struct hero_ : AliveCreation {
 	int lineIndex = 0;
 	float pointIndex = 0;
 	int lastLineIndex = 1; //id for previous line
-	int previousCrossingLine = -1;
+	XMVECTOR lastCrossingDirection = XMVectorZero();
+	float crossingDistanceLeft = 0.0f;
 	XMVECTOR railStepOffset = XMVectorZero();
 	float railStepTimeLeft = 0.0f;
 	XMVECTOR lastCrossingPosition = XMVectorZero();
@@ -380,8 +384,6 @@ struct hero_ : AliveCreation {
 	float landingTimer = 0;
 	float landingCoef = 0;
 
-	float fracPointIndex = 0;
-
 	struct {
 		bool mode = true;
 		float progress = 0.0f;
@@ -395,6 +397,7 @@ struct hero_ : AliveCreation {
 	float railCaptureRadiusScale = 1.2f;
 	float railAttractionSpeed = 1.32f;
 	static constexpr float RailStepDistance = 2.5f;
+	static constexpr float RailParallelAlignment = 0.98f;
 	static constexpr float RailStepDuration = 0.22f;
 	static constexpr float RailEndMinSpeedRatio = 0.4f;
 	static constexpr float RailEndBrakeDuration = 2.0f;
@@ -414,209 +417,101 @@ struct hero_ : AliveCreation {
 	float railEndFlightTime = 0.0f;
 	float railEndStepConsumed = 0.0f;
 	int jumpSourceLine = -1;
-	XMVECTOR jumpForwardVelocity = XMVectorZero();
 	bool railEndFlight = false;
 	int railEndTargetLine = -1;
 	XMVECTOR departureVelocity = XMVectorZero();
+	XMVECTOR jumpAlongVelocity = XMVectorZero();
+	XMVECTOR jumpUp = { 0.0f, 1.0f, 0.0f, 0.0f };
 
 	bool firstRun = true;
 	bool respawnInProgress = true;
 		
-	void SpreadLandingUpVector(int lineIndex, int landingPointIdx, XMVECTOR correctLandingUp)
+	static XMVECTOR ProjectRailUp(XMVECTOR up, XMVECTOR tangent)
 	{
-		auto& line = Object::starLineList.line[lineIndex];
-		if (line.pointCount < 2) return;
-
-		int maxIdx = line.pointCount - 1;
-		landingPointIdx = clamp(landingPointIdx, 0, maxIdx);
-
-		// 1. Предрасчет тангенсов (направлений) для всех точек
-		::std::vector<XMVECTOR> tangents(line.pointCount);
-		for (int i = 0; i <= maxIdx; ++i)
-		{
-			XMVECTOR pCurr = F2V(line.point[i]);
-			XMVECTOR pNext = F2V(line.point[i == maxIdx ? maxIdx - 1 : i + 1]);
-			XMVECTOR t = (i == maxIdx) ? XMVectorSubtract(pCurr, pNext) : XMVectorSubtract(pNext, pCurr);
-
-			if (XMVector3Equal(XMVector3LengthSq(t), XMVectorZero())) {
-				tangents[i] = (i > 0) ? tangents[i - 1] : XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
-			}
-			else {
-				tangents[i] = XMVector3Normalize(t);
-			}
-		}
-
-		// Лямбда для кратчайшего поворота между СОСЕДНИМИ сегментами
-		auto getRotationBetweenVectors = [](XMVECTOR vFrom, XMVECTOR vTo) -> XMVECTOR
-			{
-				float dotProd = clamp(XMVectorGetX(XMVector3Dot(vFrom, vTo)), -1.0f, 1.0f);
-				if (dotProd > 0.9999f) return XMQuaternionIdentity();
-
-				XMVECTOR crossAxis = XMVector3Cross(vFrom, vTo);
-				float s = sqrtf((1.0f + dotProd) * 2.0f);
-				float invS = 1.0f / s;
-				return XMVectorSet(
-					XMVectorGetX(crossAxis) * invS,
-					XMVectorGetY(crossAxis) * invS,
-					XMVectorGetZ(crossAxis) * invS,
-					s * 0.5f
-				);
-			};
-
-		// 2. Инициализируем точку приземления вашим вектором
-		XMVECTOR landingTangent = tangents[landingPointIdx];
-		XMVECTOR lastUp = XMVector3Normalize(correctLandingUp);
-
-		// Строгая ортогонализация под тангенс в точке приземления
-		lastUp = XMVector3Normalize(XMVectorSubtract(lastUp, landingTangent * XMVectorGetX(XMVector3Dot(lastUp, landingTangent))));
-		line.upVector[landingPointIdx] = V2F(lastUp);
-
-		// 3. Распространяем вектор ВПРАВО (минимальный поворот от соседа к соседу)
-		XMVECTOR currentUp = lastUp;
-		for (int i = landingPointIdx + 1; i <= maxIdx; ++i)
-		{
-			XMVECTOR rot = getRotationBetweenVectors(tangents[i - 1], tangents[i]);
-			currentUp = XMVector3Normalize(XMVector3Rotate(currentUp, rot));
-
-			// Коррекция накопления погрешности float
-			currentUp = XMVector3Normalize(XMVectorSubtract(currentUp, tangents[i] * XMVectorGetX(XMVector3Dot(currentUp, tangents[i]))));
-			line.upVector[i] = V2F(currentUp);
-		}
-
-		// 4. Распространяем вектор ВЛЕВО (минимальный поворот от соседа к соседу)
-		currentUp = lastUp;
-		for (int i = landingPointIdx - 1; i >= 0; --i)
-		{
-			XMVECTOR rot = getRotationBetweenVectors(tangents[i + 1], tangents[i]);
-			currentUp = XMVector3Normalize(XMVector3Rotate(currentUp, rot));
-
-			// Коррекция накопления погрешности float
-			currentUp = XMVector3Normalize(XMVectorSubtract(currentUp, tangents[i] * XMVectorGetX(XMVector3Dot(currentUp, tangents[i]))));
-			line.upVector[i] = V2F(currentUp);
-		}
+		return up - tangent * XMVectorGetX(XMVector3Dot(up, tangent));
 	}
 
-	XMVECTOR CalculateAndSpreadLandingUp(XMVECTOR startPos, XMVECTOR endPos, int lineIdx, int pointIdx)
+	static XMVECTOR OrthogonalizeRailUp(XMVECTOR tangent, XMVECTOR preferredUp, XMVECTOR fallbackUp)
 	{
-		const auto& targetLine = Object::starLineList.line[lineIdx];
-		int maxPointIdx = targetLine.pointCount - 1;
-
-		int currIdx = clamp(pointIdx, 0, maxPointIdx - 1);
-		int nextIdx = currIdx + 1;
-
-		XMVECTOR pCurrentVertex = F2V(targetLine.point[currIdx]);
-		XMVECTOR pNextVertex = F2V(targetLine.point[nextIdx]);
-
-		XMVECTOR segmentTangent = XMVector3Normalize(XMVectorSubtract(pNextVertex, pCurrentVertex));
-		if (XMVector3Equal(segmentTangent, XMVectorZero())) {
-			segmentTangent = XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
-		}
-
-		// ====================================================================
-		// ГИБРИДНОЕ ПЛАВНОЕ СМЕШИВАНИЕ (ПЛАВНЫЙ СДВИГ БАЗИСА ПРИ КАСАНИИ)
-		// ====================================================================
-
-		// 1. Считаем чистый геометрический вектор от линии к игроку
-		XMVECTOR lineToFeet = XMVectorSubtract(startPos, endPos);
-		float currentDistance = XMVectorGetX(XMVector3Length(lineToFeet));
-		XMVECTOR upReference = upVector;
-		XMVECTOR lineToHero = lineToFeet;
-		if (!respawnInProgress)
+		constexpr float minUpProjectionSq = 0.000001f;
+		XMVECTOR perpendicular = ProjectRailUp(preferredUp, tangent);
+		if (XMVectorGetX(XMVector3LengthSq(perpendicular)) < minUpProjectionSq)
+			perpendicular = ProjectRailUp(fallbackUp, tangent);
+		if (XMVectorGetX(XMVector3LengthSq(perpendicular)) < minUpProjectionSq)
 		{
-			const float bodyCenterOffset = yOffset / 1000.0f;
-			const XMVECTOR railUp = upVector - segmentTangent * XMVectorGetX(XMVector3Dot(upVector, segmentTangent));
-			const float feetOffset = XMVectorGetX(XMVector3Dot(lineToFeet, railUp));
-			const float bodyOffset = bodyCenterOffset * XMVectorGetX(XMVector3LengthSq(railUp));
+			const XMVECTOR worldUp = fabsf(XMVectorGetY(tangent)) < 0.99f
+				? XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)
+				: XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
+			perpendicular = ProjectRailUp(worldUp, tangent);
+		}
+		return XMVectorSetW(XMVector3Normalize(perpendicular), 0.0f);
+	}
+
+	static XMVECTOR TransportRailUp(XMVECTOR fromTangent, XMVECTOR toTangent, XMVECTOR up)
+	{
+		const XMVECTOR axis = XMVector3Cross(fromTangent, toTangent);
+		const float axisLengthSq = XMVectorGetX(XMVector3LengthSq(axis));
+		const float dot = XMVectorGetX(XMVector3Dot(fromTangent, toTangent));
+		if (dot > -0.9999f && axisLengthSq > RailGeometryEpsilonSq)
+		{
+			const float angle = atan2f(sqrtf(axisLengthSq), dot);
+			up = XMVector3Rotate(up, XMQuaternionRotationNormal(XMVector3Normalize(axis), angle));
+		}
+		return OrthogonalizeRailUp(toTangent, up, XMVector3Cross(toTangent, XMVector3Cross(up, fromTangent)));
+	}
+
+	XMVECTOR CalculateLandingUp(XMVECTOR startPos, XMVECTOR endPos)
+	{
+		const XMVECTOR tangent = getSmoothTangent();
+		const XMVECTOR approachUp = jumpSourceLine >= 0 ? jumpUp : upVector;
+		const XMVECTOR retainedUp = OrthogonalizeRailUp(tangent, approachUp, lineTangent * sign(speedFactor));
+		const XMVECTOR lineToFeet = ProjectRailUp(startPos - endPos, tangent);
+		const float bodyCenterOffset = respawnInProgress ? 0.0f : yOffset / 1000.0f;
+		const float settleDistance = max(bodyCenterOffset, 0.1f);
+		// Retain the approach side while the attraction pulls the feet onto the rail.
+		if (landingUpLine == lineIndex &&
+			XMVectorGetX(XMVector3LengthSq(lineToFeet)) <= settleDistance * settleDistance)
+			return OrthogonalizeRailUp(tangent, landingUp, retainedUp);
+
+		XMVECTOR upReference = approachUp;
+		if (landingUpLine == lineIndex && !respawnInProgress)
+		{
+			const XMVECTOR projectedUp = ProjectRailUp(approachUp, tangent);
+			const float feetOffset = XMVectorGetX(XMVector3Dot(lineToFeet, projectedUp));
+			const float bodyOffset = bodyCenterOffset * XMVectorGetX(XMVector3LengthSq(projectedUp));
 			// Keep the approaching side as attraction pulls the feet across the body-center threshold.
-			if (landingUpLine == lineIdx && fabsf(feetOffset) <= bodyOffset)
+			if (bodyOffset > RailGeometryEpsilon && fabsf(feetOffset) <= bodyOffset)
 				upReference = landingUp;
-			lineToHero += upReference * bodyCenterOffset;
 		}
-		XMVECTOR geomLandingUp = XMVector3Normalize(lineToHero);
-		if (XMVectorGetX(XMVector3LengthSq(lineToHero)) < 0.000001f)
-			geomLandingUp = upReference;
-
-		const float START_STABILIZE_DIST = 2.5f; // На этой дистанции начинаем подмешивать upVector героя
-		const float END_STABILIZE_DIST = 0.1f;   // На этой дистанции полностью переходим на upVector героя
-
-		// Вычисляем коэффициент смешивания tBlend (от 0.0 до 1.0)
-		// 0.0 — далеко (чистая геометрия дельты), 1.0 — вплотную (чистый апвектор героя)
-		float tBlend = (START_STABILIZE_DIST - currentDistance) / (START_STABILIZE_DIST - END_STABILIZE_DIST);
-		tBlend = clamp(tBlend, 0.0f, 1.0f);
-
-		// Делаем кривую смешивания более мягкой у краев
-		tBlend = tBlend * tBlend * (3.0f - 2.0f * tBlend);
-
-		// 3. Смешиваем геометрический вектор с апвектором героя
-		// Перед смешиванием проверяем полярность, чтобы Lerp не пошел через ноль при переворотах
-		XMVECTOR targetHeroUp = upReference;
-		if (XMVectorGetX(XMVector3Dot(geomLandingUp, targetHeroUp)) < 0.0f) {
-			targetHeroUp = XMVectorNegate(targetHeroUp);
-		}
-
-		// Линейно интерполируем целевой вектор приземления
-		XMVECTOR mixedLandingUp = XMVectorLerp(geomLandingUp, targetHeroUp, tBlend);
-
-		// 4. Финальная ортогонализация Грэма-Шмидта относительно тангенса отрезка
-		XMVECTOR landingProjection = XMVector3Dot(mixedLandingUp, segmentTangent);
-		XMVECTOR cleanLandingUp = XMVectorSubtract(mixedLandingUp, XMVectorMultiply(segmentTangent, landingProjection));
-
-		// Защита от деления на ноль
-		if (XMVector3Less(XMVector3LengthEst(cleanLandingUp), XMVectorSet(0.001f, 0.001f, 0.001f, 0.001f)))
-		{
-			XMVECTOR defaultWorldUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-			if (fabsf(XMVectorGetX(XMVector3Dot(segmentTangent, defaultWorldUp))) > 0.99f) {
-				defaultWorldUp = XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
-			}
-			cleanLandingUp = XMVector3Normalize(XMVector3Cross(segmentTangent, XMVector3Normalize(XMVector3Cross(defaultWorldUp, segmentTangent))));
-		}
-
-		XMVECTOR finalLandingUp = XMVector3Normalize(cleanLandingUp);
-
-		// Запускаем волну распространения по ломаной линии
-		SpreadLandingUpVector(lineIdx, currIdx, finalLandingUp);
-		landingUpLine = lineIdx;
-
-		return finalLandingUp;
+		landingUpLine = lineIndex;
+		const XMVECTOR lineToBody = lineToFeet + upReference * bodyCenterOffset;
+		return OrthogonalizeRailUp(tangent, lineToBody, retainedUp);
 	}
-	
-	float4 projectPointToLine(float4 pos, float4 p1, float4 p2) {
-		// 1. Считаем вектор линии (p2 - p1) только по 3D осям (XYZ)
-		float lineX = p2.x - p1.x;
-		float lineY = p2.y - p1.y;
-		float lineZ = p2.z - p1.z;
 
-		// 2. Считаем вектор от начала линии к точке pos (pos - p1)
-		float posX = pos.x - p1.x;
-		float posY = pos.y - p1.y;
-		float posZ = pos.z - p1.z;
+	struct RailProjection
+	{
+		int segment = -1;
+		float fraction = 0.0f;
+		float distanceSq = 1e30f;
+		XMVECTOR position = XMVectorZero();
+	};
 
-		// 3. Скалярное произведение (Dot Product) векторов на плоскости XYZ
-		float dotProduct = posX * lineX + posY * lineY + posZ * lineZ;
-
-		// 4. Квадрат длины отрезка линии (X^2 + Y^2 + Z^2)
-		float lineLengthSq = lineX * lineX + lineY * lineY + lineZ * lineZ;
-
-		// Защита от деления на ноль (если closestPoint и closestPoint2 совпали)
-		if (lineLengthSq < 1e-6f) {
-			return p1;
+	static RailProjection NearestPointOnRail(const Object::starline& line, XMVECTOR origin)
+	{
+		RailProjection nearest;
+		for (int j = 0; j + 1 < line.pointCount; ++j)
+		{
+			const XMVECTOR start = F2V(line.point[j]);
+			const XMVECTOR span = F2V(line.point[j + 1]) - start;
+			const float lengthSq = XMVectorGetX(XMVector3LengthSq(span));
+			if (lengthSq < RailGeometryEpsilonSq) continue;
+			const float t = clamp(XMVectorGetX(XMVector3Dot(origin - start, span)) / lengthSq, 0.0f, 1.0f);
+			const XMVECTOR point = start + span * t;
+			const float distanceSq = XMVectorGetX(XMVector3LengthSq(point - origin));
+			if (distanceSq < nearest.distanceSq)
+				nearest = { j, t, distanceSq, point };
 		}
-
-		// 5. Вычисляем фактор проекции t
-		float t = dotProduct / lineLengthSq;
-
-		// ЕСЛИ ВАМ НУЖЕН ОТРЕЗОК (ограничить точку строго МЕЖДУ closestPoint и closestPoint2):
-		// Раскомментируйте строчку ниже, чтобы точка не улетала в бесконечность за пределы рельса
-		 t = ::std::clamp(t, 0.0f, 1.0f);
-		 fracPointIndex = t;
-		// 6. Формируем финальную 3D-точку: p1 + lineVec * t
-		float4 result;
-		result.x = p1.x + lineX * t;
-		result.y = p1.y + lineY * t;
-		result.z = p1.z + lineZ * t;
-		result.w = .0f; // Гарантируем, что это корректная точка в 3D пространстве
-
-		return result;
+		return nearest;
 	}
 
 	struct RailTargetScore
@@ -754,17 +649,24 @@ struct hero_ : AliveCreation {
 		return false;
 	}
 
-	void BeginRailEndFlight(XMVECTOR tangent)
+	void ResetRailStep()
 	{
 		railStepTimeLeft = 0.0f;
+		crossingDistanceLeft = 0.0f;
+		lastCrossingDirection = XMVectorZero();
+	}
+
+	void BeginRailEndFlight(XMVECTOR tangent)
+	{
+		ResetRailStep();
 		railEndFlight = true;
 		railEndTargetLine = -1;
 		landingUpLine = -1;
 		railEndFlightTime = 0.0f;
 		railEndStepConsumed = 0.0f;
 		railEndBraking = false;
-		jumpSourceLine = -1;
-		jumpForwardVelocity = XMVectorZero();
+		// Keep the takeoff rail until contact if a jump crossed the endpoint.
+		jumpAlongVelocity = XMVectorZero();
 		departureVelocity = tangent * speed;
 		lineTangent = tangent;
 		gravity.mode = true;
@@ -959,10 +861,14 @@ struct hero_ : AliveCreation {
 		return clamp(XMVectorGetX(XMVector3Dot(approachVelocity, tangent)), -maxSpeed, maxSpeed);
 	}
 
-	void CompleteRailEndLanding(XMVECTOR position, float alongSpeed)
+	void CompleteRailEndLanding(XMVECTOR position)
 	{
+		const XMVECTOR tangent = getSmoothTangent();
+		// Carry the local up across gaps. Only a jump selects a landing side.
+		railUp = jumpSourceLine >= 0 ? landingUp : OrthogonalizeRailUp(tangent, upVector, -lineTangent * sign(speedFactor));
+		lineTangent = tangent;
 		pos = position;
-		speed = alongSpeed;
+		speed = GetRailLandingSpeed(departureVelocity, lineTangent);
 		gravity.mode = false;
 		gravity.progress = 0.0f;
 		gravity.acceleratedT = 1.0f;
@@ -1006,17 +912,17 @@ struct hero_ : AliveCreation {
 		lineIndex = railEndTargetLine;
 		pointIndex = landing.pointIndex;
 		posOnLine = landing.position;
-		landingUp = CalculateAndSpreadLandingUp(pos, landing.position, lineIndex, pointIndex);
+		if (jumpSourceLine >= 0) landingUp = CalculateLandingUp(pos, posOnLine);
 		float distance = sqrtf(landing.distanceSq);
 		startAirDistance = max(startAirDistance, max(distance, 0.001f));
 		gravity.progress += railAttractionSpeed * deltaTime / max(distance, RailGeometryEpsilon);
 		if (landing.touching) gravity.progress = 1.0f;
 		float progress = clamp(gravity.progress, 0.0f, 1.0f);
 		gravity.acceleratedT = progress * progress;
-		pos = XMVectorLerp(pos, landing.position, gravity.acceleratedT);
-		if (gravity.acceleratedT <= 0.99f) return;
-
-		CompleteRailEndLanding(landing.position, alongSpeed);
+		if (gravity.acceleratedT > 0.99f)
+			CompleteRailEndLanding(landing.position);
+		else
+			pos = XMVectorLerp(pos, landing.position, gravity.acceleratedT);
 	}
 
 	RailCaptureHit FindRailEndCapture(float deltaTime) const
@@ -1103,7 +1009,7 @@ struct hero_ : AliveCreation {
 		lineIndex = hit.lineIndex;
 		pointIndex = hit.pointIndex;
 		posOnLine = hit.position;
-		landingUp = CalculateAndSpreadLandingUp(pos, hit.position, lineIndex, pointIndex);
+		if (jumpSourceLine >= 0) landingUp = CalculateLandingUp(pos, posOnLine);
 		startAirDistance = max(sqrtf(hit.distanceSq), 0.001f);
 		ProcessRailEndLanding(deltaTime * (1.0f - hit.time));
 	}
@@ -1140,86 +1046,66 @@ struct hero_ : AliveCreation {
 			return;
 		}
 
-		float minDistance = 1e9f;
-		float4 bestProjPoint = { 0,0,0,0 };
-		int bestLineIndex = -1;
-		float bestPointIndex = 0.0f;
-		bool found = false;
-
-		// Ищем ближайший отрезок
-		for (int i = 0; i < Object::starLineList.lineCount; i++)
+		RailProjection closest, retained;
+		int closestLine = -1;
+		for (int i = 0; i < Object::starLineList.lineCount; ++i)
 		{
-			// Проходим по отрезкам: от j до j+1
-			for (int j = 0; j + 1 < Object::starLineList.line[i].pointCount; j++)
+			const RailProjection candidate = NearestPointOnRail(Object::starLineList.line[i], pos);
+			if (i == landingUpLine) retained = candidate;
+			if (candidate.distanceSq < closest.distanceSq)
 			{
-				float4 p1 = Object::starLineList.line[i].point[j];
-				float4 p2 = Object::starLineList.line[i].point[j + 1];
-
-				// Проецируем текущую позицию на отрезок
-				float4 proj = projectPointToLine(V2F(pos), p1, p2);
-
-				// Считаем расстояние от игрока до его проекции на этот отрезок
-				float dst = distance(V2F(pos), proj);
-
-				if (dst < minDistance)
-				{
-					minDistance = dst;
-					bestProjPoint = proj;
-					bestLineIndex = i;
-					// Точный дробный индекс на линии
-					bestPointIndex = (float)j + fracPointIndex;
-					found = true;
-				}
+				closest = candidate;
+				closestLine = i;
 			}
 		}
 
-		if (found)
+		// Track the foothold along the selected rail, even when two distances
+		// fluctuate around equality. A distinctly closer rail can still take over.
+		if (closestLine != landingUpLine && landingUpLine >= 0)
 		{
-			lineIndex = bestLineIndex;
-			pointIndex = bestPointIndex;
-
-			// Загружаем векторы
-			XMVECTOR startPos = pos;
-
-			XMVECTOR endPos = F2V(bestProjPoint);
-
-			landingUp = CalculateAndSpreadLandingUp(startPos, endPos, lineIndex, pointIndex);
-
-			// Рассчитываем текущее расстояние
-			XMVECTOR distVector = DirectX::XMVector3Length(DirectX::XMVectorSubtract(endPos, startPos));
-			float distance;
-			XMStoreFloat(&distance, distVector);
-			float step = (gravity.speed * deltaTime) / max(distance, 0.000001f);
-
-			// Прибавляем шаг к общему прогрессу
-			gravity.progress += step;
-
-			// Ограничиваем прогресс единицей
-			float t = clamp(gravity.progress, 0. ,1.);
-
-			// для эффекта разгона
-			gravity.acceleratedT = t * t;
-
-			pos = DirectX::XMVectorLerp(startPos, endPos, gravity.acceleratedT);
-
-			if (gravity.acceleratedT > 0.99f)
+			const float margin = GetRailContactRadius() * 0.5f;
+			if (retained.segment >= 0 && sqrtf(retained.distanceSq) <= sqrtf(closest.distanceSq) + margin)
 			{
-				gravity.acceleratedT = 1.;
-				gravity.mode = false;
-				gravity.progress = 0.0f;
-				pos = endPos;
-				if (jumpSourceLine >= 0)
-					speed = GetRailLandingSpeed(jumpForwardVelocity, getSmoothTangent());
-				jumpSourceLine = -1;
-				jumpForwardVelocity = XMVectorZero();
-				jump = false;
-				jumpHeight = 0.0f;
-				respawnInProgress = false;
-				axisAngle = 0;
-				axisAngleSpeed = 0;
-
+				closest = retained;
+				closestLine = landingUpLine;
 			}
+			else
+			{
+				gravity.progress = 0.0f;
+				gravity.acceleratedT = 0.0f;
+				landingUpLine = -1;
+			}
+		}
+		if (closestLine < 0) return;
 
+		lineIndex = closestLine;
+		pointIndex = (float)closest.segment + closest.fraction;
+		posOnLine = XMVectorSetW(closest.position, 0.0f);
+		landingUp = CalculateLandingUp(pos, posOnLine);
+
+		// Advance the landing progress based on the remaining distance.
+		gravity.progress += gravity.speed * deltaTime / max(sqrtf(closest.distanceSq), RailGeometryEpsilon);
+		// Clamp progress to the range [0, 1].
+		const float progress = clamp(gravity.progress, 0.0f, 1.0f);
+		// Square the progress to accelerate toward the rail.
+		gravity.acceleratedT = progress * progress;
+		pos = XMVectorLerp(pos, posOnLine, gravity.acceleratedT);
+		if (gravity.acceleratedT > 0.99f)
+		{
+			lineTangent = getSmoothTangent();
+			railUp = landingUp;
+			speed = GetRailLandingSpeed(jumpAlongVelocity, lineTangent);
+			jumpAlongVelocity = XMVectorZero();
+			gravity.acceleratedT = 1.0f;
+			gravity.mode = false;
+			gravity.progress = 0.0f;
+			pos = posOnLine;
+			jump = false;
+			jumpHeight = 0.0f;
+			jumpSourceLine = -1;
+			respawnInProgress = false;
+			axisAngle = 0.0f;
+			axisAngleSpeed = 0.0f;
 		}
 	}
 
@@ -1268,10 +1154,6 @@ struct hero_ : AliveCreation {
 		}
 
 		//if (!gravity.mode && jumpChargeProgress != 1.0f) {
-			Object::MeshInstance::ClipPlayState& clip = mesh.playStates[2];
-
-			clip.currentTime = (1 - jumpChargeProgress) * clip.duration;
-
 			if (jumpChargeProgress != 1.0f) {
 				mesh.PlayAnimation(2);
 			}
@@ -1315,24 +1197,25 @@ struct hero_ : AliveCreation {
 			railEndFlight = false;
 			railEndTargetLine = -1;
 			departureVelocity = XMVectorZero();
+			jumpAlongVelocity = XMVectorZero();
 			railEndFlightTime = 0.0f;
 			railEndStepConsumed = 0.0f;
 			railEndBraking = false;
 			railEndBrakeTime = 0.0f;
 			railEndBrakeSpeed = 0.0f;
 			jumpSourceLine = -1;
-			jumpForwardVelocity = XMVectorZero();
 			speed = 0.0f;
 			jump = false;
 			jumpHeight = 0.0f;
 			isCharging = false;
+			inputController.jumpKeyIsDown = false;
+			inputController.jumpReleased = false;
 			chargeTimer = 0.0f;
 			jumpChargeProgress = 1.0f;
 			axisAngleSpeed = 0.0f;
 			gravity.acceleratedT = 0.0f;
 
-			previousCrossingLine = -1;
-			railStepTimeLeft = 0.0f;
+			ResetRailStep();
 			cameraFirstFrame = true;
 			srand(timer::frameBeginTime);
 			firstRun = false;
@@ -1510,8 +1393,16 @@ struct hero_ : AliveCreation {
 	}
 	//
 
-	void ProcessJump(float deltaTime)
+	void ProcessJump(float deltaTime, DWORD stepTime)
 	{
+		// Both messages can arrive between ticks. Consume the release once, on its tick.
+		DWORD& downTime = inputController.jumpReleased
+			? inputController.releasedJumpDownTime : inputController.jumpKeyDownTime;
+		const bool released = inputController.jumpReleased && (LONG)(stepTime - inputController.jumpKeyUpTime) >= 0;
+		const bool held = (inputController.jumpKeyIsDown || inputController.jumpReleased) &&
+			(LONG)(stepTime - downTime) >= 0;
+		if (released) inputController.jumpReleased = false;
+		if (gravity.mode && held && !released) downTime = stepTime;
 		if (railEndFlight) return;
 
 		// Настройки баланса зарядки (ПЕРЕВЕДЕНЫ В МИЛЛИСЕКУНДЫ)
@@ -1529,20 +1420,14 @@ struct hero_ : AliveCreation {
 		if (!gravity.mode)
 		{
 			// ЕСЛИ КНОПКА ЗАЖАТА
-			if (inputController.jumpKeyIsDown)
+			if (held && !released)
 			{
 				// Первый кадр нажатия кнопки
-				if (!isCharging)
-				{
-					isCharging = true;
-					chargeTimer = 0.0f;
-					// Жестко синхронизируем старт с вашим миллисекундным таймером
-					inputController.jumpKeyDownTime = timer::GetCounter();
-				}
+				isCharging = true;
 
+				// Measure the charge from the key-down event timestamp.
 				// Вычисляем точное физическое время удержания в миллисекундах
-				double now = timer::GetCounter();
-				chargeTimer = (float)(now - inputController.jumpKeyDownTime);
+				chargeTimer = (float)(stepTime - downTime);
 
 				// Вычисляем чистый прогресс зарядки (от 0.0 до 1.0)
 				float currentProgress = chargeTimer / MAX_CHARGE_TIME;
@@ -1564,15 +1449,17 @@ struct hero_ : AliveCreation {
 				}
 			}
 			// ЕСЛИ КНОПКА НЕ ЗАЖАТА, НО МЫ НАХОДИЛИСЬ В ПРОЦЕССЕ ЗАРЯДКИ — ПРЫГАЕМ!
-			else if (!inputController.jumpKeyIsDown && isCharging)
+			else if (released)
 			{
 				isCharging = false;
 
 				// Вычисляем чистую разницу времени между кликами в миллисекундах
-				float exactHoldDuration = (float)(inputController.jumpKeyUpTime - inputController.jumpKeyDownTime);
+				const float exactHoldDuration = (float)max((LONG)(inputController.jumpKeyUpTime - downTime), 0L);
 
 				float progress = exactHoldDuration / MAX_CHARGE_TIME;
 				if (progress > 1.0f) progress = 1.0f;
+				lastJumpAmpPercent = progress;
+				jumpChargeProgress = 1.0f - sqrtf(progress);
 
 				// Ваша оригинальная S-образная кривая
 				float smoothProgress = progress * progress * (3.0f - 2.0f * progress);
@@ -1581,7 +1468,7 @@ struct hero_ : AliveCreation {
 
 				jumpHeight = MIN_JUMP_IMPULSE + (MAX_JUMP_IMPULSE - MIN_JUMP_IMPULSE) * smoothProgress;
 
-				railStepTimeLeft = 0.0f;
+				ResetRailStep();
 				jump = true;
 				jumpSourceLine = lineIndex;
 				landingUpLine = -1;
@@ -1591,7 +1478,8 @@ struct hero_ : AliveCreation {
 
 				speed *= airSpeedAmp;
 				// The airborne model can turn toward a rail without redirecting flight momentum.
-				jumpForwardVelocity = forwardVector * speed;
+				jumpAlongVelocity = lineTangent * speed;
+				jumpUp = upVector;
 
 				dx11::Audio::Play("Jump");
 			}
@@ -1622,7 +1510,9 @@ struct hero_ : AliveCreation {
 		// 3. АДАПТИРОВАННАЯ ЛОГИКА ПЕРЕМЕЩЕНИЯ
 		if (jump || gravity.mode)
 		{
-			XMVECTOR velocity = jumpHeight * upVector + jumpForwardVelocity + rightVector * axisAngleSpeed;
+			// Turning towards the landing rail must not steer the takeoff impulse.
+			const XMVECTOR jumpRight = XMVector3Cross(jumpUp, lineTangent);
+			XMVECTOR velocity = jumpHeight * jumpUp + jumpAlongVelocity + jumpRight * axisAngleSpeed;
 			if (!TryStartRailEndFlightFromJump(velocity, deltaTime))
 				pos += velocity * deltaTime;
 		}
@@ -1640,10 +1530,33 @@ struct hero_ : AliveCreation {
 	IXAudio2SourceVoice* idleVoice;
 	IXAudio2SourceVoice* bowstringVoice;
 
-	void UpdateForwardInput(XMVECTOR worldLook)
+	bool UpdateForwardInput(XMVECTOR worldLook)
 	{
 		const float alongRail = XMVectorGetX(XMVector3Dot(worldLook, lineTangent));
-		if (fabsf(alongRail) > 0.05f) speedFactor = alongRail;
+		if (fabsf(alongRail) <= 0.05f) return false;
+		speedFactor = alongRail;
+		return true;
+	}
+
+	void RemapForwardInput(XMVECTOR look, XMVECTOR oldForward, XMVECTOR oldUp, int moveInput)
+	{
+		// Looking across a parallel gap gives no forward/backward sign.
+		if (UpdateForwardInput(look) || UpdateForwardInput(oldForward)) return;
+
+		// At a perpendicular endpoint the only way out is into the rail.
+		const int lastPoint = Object::starLineList.line[lineIndex].pointCount - 1;
+		const float inputSign = moveInput < 0 ? -1.0f : 1.0f;
+		if (pointIndex <= RailGeometryEpsilon) speedFactor = inputSign;
+		else if (pointIndex >= lastPoint - RailGeometryEpsilon) speedFactor = -inputSign;
+		else
+		{
+			// Break an exact tie to the right in the incoming frame, independent of vertex order.
+			float along = XMVectorGetX(XMVector3Dot(look, lineTangent));
+			if (fabsf(along) < RailForwardTolerance) along = XMVectorGetX(XMVector3Dot(oldForward, lineTangent));
+			if (fabsf(along) < RailForwardTolerance) along = XMVectorGetX(XMVector3Dot(XMVector3Cross(oldUp, oldForward), lineTangent));
+			if (fabsf(along) < RailForwardTolerance) along = XMVectorGetX(XMVector3Dot(oldUp, lineTangent));
+			speedFactor = sign(along);
+		}
 	}
 
 	void ProcessMove(float deltaTime)
@@ -1853,42 +1766,39 @@ struct hero_ : AliveCreation {
 		axisAngle += axisAngleSpeed *deltaTime;
 	}
 
-	XMVECTOR getSmoothTangent()
+	XMVECTOR getSmoothTangent() const
 	{
 		const auto& currentLine = Object::starLineList.line[lineIndex];
-		int maxPointIdx = currentLine.pointCount - 1;
-		// Вычисление индексов и непрерывной дробной части
-		int currIdx = clamp((int)floorf(pointIndex), 0, maxPointIdx - 1);
-		int nextIdx = currIdx + 1;
-
-		float t = clamp(pointIndex - (float)currIdx, 0.0f, 1.0f);
-
-		XMVECTOR pCurrent = F2V(currentLine.point[currIdx]);
-		XMVECTOR pNext = F2V(currentLine.point[nextIdx]);
-
-		// ====================================================================
-		// НЕПРЕРЫВНЫЙ СГЛАЖЕННЫЙ ТАНГЕНС ПУТИ
-		// ====================================================================
-		XMVECTOR tangentCurr = XMVector3Normalize(XMVectorSubtract(pNext, pCurrent));
-		if (XMVector3Equal(tangentCurr, XMVectorZero()))
-		{
-			tangentCurr = XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
-		}
-
-		int futureIdx = clamp(nextIdx + 1, 0, maxPointIdx);
-		XMVECTOR tangentNext = tangentCurr;
-		if (nextIdx != futureIdx) {
-			XMVECTOR pFuture = F2V(currentLine.point[futureIdx]);
-			tangentNext = XMVector3Normalize(XMVectorSubtract(pFuture, pNext));
-			if (XMVector3Equal(tangentNext, XMVectorZero()))
+		const int last = currentLine.pointCount - 1;
+		const int current = clamp((int)floorf(pointIndex), 0, last - 1);
+		const auto segmentDirection = [&](int index, int step) {
+			for (; index >= 0 && index < last; index += step)
 			{
-				tangentNext = tangentCurr;
+				const XMVECTOR span = XMVectorSetW(F2V(currentLine.point[index + 1]) - F2V(currentLine.point[index]), 0.0f);
+				if (XMVectorGetX(XMVector3LengthSq(span)) >= RailGeometryEpsilonSq)
+					return XMVector3Normalize(span);
 			}
+			return XMVectorZero();
+		};
+
+		// Blend the two vertex tangents symmetrically, even when points repeat.
+		const XMVECTOR before = segmentDirection(current - 1, -1);
+		const XMVECTOR after = segmentDirection(current + 1, 1);
+		const XMVECTOR span = XMVectorSetW(F2V(currentLine.point[current + 1]) - F2V(currentLine.point[current]), 0.0f);
+		if (XMVectorGetX(XMVector3LengthSq(span)) < RailGeometryEpsilonSq)
+		{
+			const XMVECTOR sum = before + after;
+			return XMVectorGetX(XMVector3LengthSq(sum)) < RailGeometryEpsilonSq ? lineTangent : XMVector3Normalize(sum);
 		}
 
-		XMVECTOR tangentSmooth = XMVector3Normalize(XMVectorLerp(tangentCurr, tangentNext, t));
-		lineTangent = tangentSmooth;
-		return tangentSmooth;
+		const XMVECTOR tangent = XMVector3Normalize(span);
+		const auto vertexTangent = [&](XMVECTOR neighbor) {
+			// Keep the segment's direction through a sharp reversal.
+			if (XMVectorGetX(XMVector3Dot(tangent, neighbor)) < -0.9999f) return tangent;
+			return XMVector3Normalize(tangent + neighbor);
+		};
+		const float fraction = clamp(pointIndex - (float)current, 0.0f, 1.0f);
+		return XMVector3Normalize(XMVectorLerp(vertexTangent(before), vertexTangent(after), fraction));
 	}
 
 	XMMATRIX getHeroOnRailsMatrix(XMVECTOR forward, XMVECTOR up, XMVECTOR right)
@@ -1915,38 +1825,29 @@ struct hero_ : AliveCreation {
 		const auto& currentLine = Object::starLineList.line[lineIndex];
 		if (currentLine.pointCount < 2) return;
 
-		int maxPointIdx = currentLine.pointCount - 1;
-
 		XMVECTOR airTangent = getSmoothTangent();
-		// During approach the local forward axis follows the incoming frame, even
-		// when the destination's points happen to run in the opposite order.
-		if (!respawnInProgress && lineIndex != lastLineIndex &&
-			XMVectorGetX(XMVector3Dot(airTangent, Object::heroOnRails.r[2])) < 0.0f)
-			airTangent = -airTangent;
+		// Keep the incoming frame's direction as the hero approaches a reversed rail.
+		if (!respawnInProgress && lineIndex != lastLineIndex)
+		{
+			float alignment = XMVectorGetX(XMVector3Dot(airTangent, forwardVector));
+			if (fabsf(alignment) < RailForwardTolerance)
+				alignment = XMVectorGetX(XMVector3Dot(airTangent, rightVector));
+			if (fabsf(alignment) < RailForwardTolerance)
+				alignment = XMVectorGetX(XMVector3Dot(airTangent, upVector));
+			if (alignment < 0.0f) airTangent = -airTangent;
+		}
 
 		// 3. Вычисляем ТЕКУЩУЮ физическую дистанцию до нити приземления
-		float distanceToLine = XMVectorGetX(XMVector3Length(XMVectorSubtract(pos, posOnLine)));
-		if (distanceToLine < 0.001f) distanceToLine = 0.001f;
-
-		XMVECTOR airUp = landingUp;
-
+		const float distanceToLine = XMVectorGetX(XMVector3Length(pos - posOnLine));
+		const XMVECTOR airUp = OrthogonalizeRailUp(airTangent, landingUp, upVector);
 		// 5. Строим честный правый вектор целевого базиса
-		XMVECTOR airRight = XMVector3Normalize(XMVector3Cross(airUp, airTangent));
-
+		const XMVECTOR airRight = XMVector3Normalize(XMVector3Cross(airUp, airTangent));
 		// 6. Собираем ЦЕЛЕВУЮ Row-Major матрицу, к которой персонаж должен быть развернут
-		XMMATRIX targetAirMatrix = XMMatrixIdentity();
-		targetAirMatrix.r[0] = airRight;
-		targetAirMatrix.r[1] = airUp;
-		targetAirMatrix.r[2] = airTangent;
-
+		const XMMATRIX targetAirMatrix = getHeroOnRailsMatrix(airTangent, airUp, airRight);
 		XMVECTOR targetQuat = XMQuaternionRotationMatrix(targetAirMatrix);
 
 		// 7. Извлекаем текущую ориентацию из hero.mesh.model (чистый Row-Major без Transpose!)
-		XMMATRIX currentWorldRow = Object::heroOnRails;
-		currentWorldRow.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f); // Зануляем позицию для честного Decompose
-
-		XMVECTOR currentScale, currentQuat, currentTrans;
-		XMMatrixDecompose(&currentScale, &currentQuat, &currentTrans, currentWorldRow);
+		const XMVECTOR currentQuat = XMQuaternionRotationMatrix(getHeroOnRailsMatrix(forwardVector, upVector, rightVector));
 
 		// ====================================================================
 		// МАТЕМАТИЧЕСКАЯ ГАРАНТИЯ: ИНТЕРПОЛЯЦИЯ ПО ПРОГРЕССУ РАССТОЯНИЯ
@@ -1954,9 +1855,7 @@ struct hero_ : AliveCreation {
 		// Вычисляем, какой процент пути от точки спауна до нити персонаж уже пролетел.
 		// На старте (distanceToLine == startAirDistance) progress равен 0.0f (тело летит свободно).
 		// В момент касания (distanceToLine == 0.0f) progress равен строго 1.0f.
-		airProgress = 1.0f - (distanceToLine / startAirDistance);
-		airProgress = pow(airProgress, 2.5);
-		airProgress = clamp(airProgress, 0.0f, 1.0f);
+		airProgress = powf(clamp(1.0f - distanceToLine / max(startAirDistance, 0.001f), 0.0f, 1.0f), 2.5f);
 		// Зажимаем коэффициент в рамки [0, 1]
 		float blendStep = pow(gravity.acceleratedT, .85);
 
@@ -1986,8 +1885,43 @@ struct hero_ : AliveCreation {
 
 	}
 
+	struct NearbyRailEnd
+	{
+		XMVECTOR position = XMVectorZero();
+		XMVECTOR incoming = XMVectorZero();
+		float distanceSq = -1.0f;
+
+		int SharedEndpoint(const Object::starline& line) const
+		{
+			if (line.pointCount < 2 || distanceSq < 0.0f) return -1;
+			constexpr float coincidenceSq = 0.001f * 0.001f;
+			for (int endpoint : { 0, line.pointCount - 1 })
+			{
+				if (XMVectorGetX(XMVector3LengthSq(F2V(line.point[endpoint]) - position)) <= coincidenceSq)
+					return endpoint;
+			}
+			return -1;
+		}
+	};
+
+	NearbyRailEnd GetNearbyRailEnd(XMVECTOR origin)
+	{
+		const auto& source = Object::starLineList.line[lineIndex];
+		const float toStart = XMVectorGetX(XMVector3LengthSq(origin - F2V(source.point[0])));
+		const float toEnd = XMVectorGetX(XMVector3LengthSq(origin - F2V(source.point[source.pointCount - 1])));
+		NearbyRailEnd node;
+		const float range = RailStepDistance + GetRailContactRadius();
+		if (min(toStart, toEnd) <= range * range &&
+			GetRailEnd(lineIndex, toEnd < toStart, node.position, node.incoming))
+		{
+			node.distanceSq = min(toStart, toEnd);
+			if (toStart <= toEnd) node.incoming = -node.incoming;
+		}
+		return node;
+	}
+
 	// Choose the nearest foothold on each rail using the actual smoothed 3D geometry.
-	bool FindStepToNearbyRail(XMVECTOR origin, XMVECTOR look, XMVECTOR sourceTangent, int current,
+	bool FindStepToNearbyRail(XMVECTOR origin, XMVECTOR look, XMVECTOR sourceTangent, int current, const NearbyRailEnd& node,
 		int& targetLine, float& targetPoint, XMVECTOR& targetPosition, float& targetSign) const
 	{
 		const float aimThreshold = 0.8f;
@@ -2006,7 +1940,7 @@ struct hero_ : AliveCreation {
 		float bestDistanceSq = RailStepDistance * RailStepDistance;
 		for (int i = 0; i < Object::starLineList.lineCount; ++i)
 		{
-			if (i == lineIndex || i == previousCrossingLine) continue;
+			if (i == lineIndex) continue;
 			const auto& line = Object::starLineList.line[i];
 			if (line.aabbValid &&
 				(XMVectorGetX(origin) < line.aabbMin.x - RailStepDistance || XMVectorGetX(origin) > line.aabbMax.x + RailStepDistance ||
@@ -2014,29 +1948,17 @@ struct hero_ : AliveCreation {
 				 XMVectorGetZ(origin) < line.aabbMin.z - RailStepDistance || XMVectorGetZ(origin) > line.aabbMax.z + RailStepDistance))
 				continue;
 
-			float distanceSq = RailStepDistance * RailStepDistance;
-			int nearest = -1;
-			float fraction = 0.0f;
-			XMVECTOR foothold = XMVectorZero();
-			XMVECTOR tangent = XMVectorZero();
-			for (int j = 0; j + 1 < line.pointCount; ++j)
-			{
-				const XMVECTOR start = F2V(line.point[j]);
-				const XMVECTOR segment = F2V(line.point[j + 1]) - start;
-				const float lengthSq = XMVectorGetX(XMVector3LengthSq(segment));
-				if (lengthSq < RailGeometryEpsilonSq) continue;
-				const float t = clamp(XMVectorGetX(XMVector3Dot(origin - start, segment)) / lengthSq, 0.0f, 1.0f);
-				const XMVECTOR point = start + segment * t;
-				const float d = XMVectorGetX(XMVector3LengthSq(point - origin));
-				if (d > distanceSq) continue;
-				distanceSq = d;
-				nearest = j;
-				fraction = t;
-				foothold = point;
-				tangent = segment / sqrtf(lengthSq);
-			}
-			if (nearest < 0) continue;
+			// A branch of this junction must be entered through its common end.
+			// A separate nearby rail can still be reached by a side step.
+			if (node.SharedEndpoint(line) >= 0) continue;
+			const RailProjection step = NearestPointOnRail(line, origin);
+			if (step.segment < 0 || step.distanceSq > RailStepDistance * RailStepDistance) continue;
 
+			const int nearest = step.segment;
+			const float distanceSq = step.distanceSq;
+			const float fraction = step.fraction;
+			const XMVECTOR foothold = step.position;
+			const XMVECTOR tangent = XMVector3Normalize(F2V(line.point[nearest + 1]) - F2V(line.point[nearest]));
 			const XMVECTOR gap = foothold - origin;
 			const float ahead = XMVectorGetX(XMVector3Dot(look, gap));
 			const float across = distanceSq > RailGeometryEpsilonSq ? ahead / sqrtf(distanceSq) : 0.0f;
@@ -2047,14 +1969,25 @@ struct hero_ : AliveCreation {
 			if (!aimingAcross && !continuation) continue;
 
 			float direction = along;
-			if (fabsf(direction) < 0.2f)
+			const float parallel = XMVectorGetX(XMVector3Dot(sourceTangent, tangent));
+			if (fabsf(parallel) < RailParallelAlignment)
+			{
+				// The nearest point on a diagonal can be on the wrong side of a crossing.
+				// Predict the meeting point, then verify both rails actually reach it.
+				const XMVECTOR acrossRail = sourceTangent - tangent * parallel;
+				const float offset = XMVectorGetX(XMVector3Dot(gap, acrossRail)) / (1.0f - parallel * parallel);
+				const XMVECTOR meeting = origin + sourceTangent * offset;
+				if (NearestPointOnRail(line, meeting).distanceSq <= contact * contact &&
+					NearestPointOnRail(source, meeting).distanceSq <= contact * contact) continue;
+			}
+			if (fabsf(direction) < 0.2f || (aimingAcross && fabsf(parallel) >= RailParallelAlignment && fabsf(speed) > 0.001f))
 			{
 				const float sourceSign = fabsf(speed) > 0.001f ? sign(speed) : sign(alongSource);
-				direction = sourceSign * XMVectorGetX(XMVector3Dot(sourceTangent, tangent));
+				direction = sourceSign * parallel;
 			}
 			const bool atStart = nearest == 0 && fraction <= RailGeometryEpsilon;
 			const bool atEnd = nearest + 2 == line.pointCount && fraction >= 1.0f - RailGeometryEpsilon;
-			if ((atStart && direction < 0.0f) || (atEnd && direction >= 0.0f))
+			if ((atStart && direction < 0.0f) || (atEnd && direction > 0.0f))
 			{
 				if (fabsf(along) >= 0.2f)
 				{
@@ -2076,6 +2009,22 @@ struct hero_ : AliveCreation {
 		return targetLine >= 0;
 	}
 
+	// Keep the full 3D direction for ranking. For a pitched camera, also
+	// accept a matching bearing on the hero's local plane (including banks).
+	bool AimingAlongRail(XMVECTOR look, XMVECTOR exitDirection, float alignment) const
+	{
+		constexpr float minAlignment = 0.70710678f - RailGeometryEpsilon; // cos(45 degrees), inclusive
+		if (alignment >= minAlignment) return true;
+		if (alignment <= 0.0f) return false;
+
+		const float pitch = XMVectorGetX(XMVector3Dot(look, upVector));
+		const float slope = XMVectorGetX(XMVector3Dot(exitDirection, upVector));
+		const float along = alignment - pitch * slope;
+		const float lengthProductSq = (1.0f - pitch * pitch) * (1.0f - slope * slope);
+		return lengthProductSq > 0.1f && along > 0.0f &&
+			along * along >= minAlignment * minAlignment * lengthProductSq;
+	}
+
 	bool TrySwitchAtCrossing(XMVECTOR travelLook, float deltaTime)
 	{
 		if (lineIndex < 0 || lineIndex >= Object::starLineList.lineCount) return false;
@@ -2087,25 +2036,26 @@ struct hero_ : AliveCreation {
 		const float contactRadius = GetRailContactRadius();
 		const float reach = min(junctionRadius, contactRadius + fabsf(speed) * deltaTime);
 		const float reachSq = reach * reach;
-		const float maxAlignment = 0.98f;
-		const float minLookAlignment = 0.8f;
-		const float lookAdvantage = 0.015f;
 
 		const int current = clamp((int)floorf(pointIndex), 0, source.pointCount - 2);
 		const XMVECTOR origin = XMVectorLerp(F2V(source.point[current]), F2V(source.point[current + 1]),
 			clamp(pointIndex - (float)current, 0.0f, 1.0f));
-		if (previousCrossingLine >= 0 && XMVectorGetX(XMVector3LengthSq(origin - lastCrossingPosition)) > junctionRadius * junctionRadius)
-			previousCrossingLine = -1;
 		if (XMVectorGetX(XMVector3LengthSq(travelLook)) < RailGeometryEpsilonSq)
 		{
-			previousCrossingLine = -1;
+			lastCrossingDirection = XMVectorZero();
 			return false;
 		}
-		if (railStepTimeLeft > 0.0f) return false;
+		if (railStepTimeLeft > 0.0f || crossingDistanceLeft > 0.0f) return false;
 		const XMVECTOR lookDirection = XMVector3Normalize(travelLook);
+		// One choice per junction until the player releases movement, deliberately
+		// turns the view, or moves away from the node.
+		if (XMVectorGetX(XMVector3LengthSq(origin - lastCrossingPosition)) > junctionRadius * junctionRadius)
+			lastCrossingDirection = XMVectorZero();
+		constexpr float sameDirection = 0.9063f; // cos(25 degrees)
+		if (XMVectorGetX(XMVector3Dot(lookDirection, lastCrossingDirection)) > sameDirection) return false;
+
 		const XMVECTOR sourceTangent = getSmoothTangent();
 		const float currentAlignment = fabsf(XMVectorGetX(XMVector3Dot(sourceTangent, lookDirection)));
-		const int crossingLineCount = currentAlignment + lookAdvantage < 1.0f ? Object::starLineList.lineCount : 0;
 
 		int first = current;
 		int last = current;
@@ -2116,20 +2066,52 @@ struct hero_ : AliveCreation {
 
 		float bestAlignment = -1.0f;
 		float bestDistanceSq = 0.0f;
+		float bestStraightness = 1.0f;
 		float targetSign = 1.0f;
 		int targetLine = -1;
 		float targetPoint = 0.0f;
 		XMVECTOR targetPosition = XMVectorZero();
 
+		const NearbyRailEnd node = GetNearbyRailEnd(origin);
+		const bool nearEnd = node.distanceSq >= 0.0f && node.distanceSq <= reachSq;
+		const int crossingLineCount = nearEnd || currentAlignment < 1.0f - RailGeometryEpsilon
+			? Object::starLineList.lineCount : 0;
 		for (int i = 0; i < crossingLineCount; ++i)
 		{
-			if (i == lineIndex || i == previousCrossingLine) continue;
+			if (i == lineIndex) continue;
 			const auto& line = Object::starLineList.line[i];
 			if (line.aabbValid &&
 				(XMVectorGetX(origin) < line.aabbMin.x - reach || XMVectorGetX(origin) > line.aabbMax.x + reach ||
 				 XMVectorGetY(origin) < line.aabbMin.y - reach || XMVectorGetY(origin) > line.aabbMax.y + reach ||
 				 XMVectorGetZ(origin) < line.aabbMin.z - reach || XMVectorGetZ(origin) > line.aabbMax.z + reach))
 				continue;
+
+			const int endpoint = node.SharedEndpoint(line);
+			if (endpoint >= 0)
+			{
+				// Compare actual exits, including the path back along the incoming line.
+				// The incoming line has no forward continuation beyond the node.
+				if (!nearEnd) continue;
+				XMVECTOR point, tangent;
+				if (!GetRailEnd(i, endpoint != 0, point, tangent)) continue;
+				const float direction = endpoint == 0 ? 1.0f : -1.0f;
+				const XMVECTOR outward = tangent * direction;
+				const float alignment = XMVectorGetX(XMVector3Dot(lookDirection, outward));
+				const float back = -XMVectorGetX(XMVector3Dot(lookDirection, node.incoming));
+				if (alignment <= back + RailTargetScoreTolerance || alignment < bestAlignment - RailGeometryEpsilon ||
+					!AimingAlongRail(lookDirection, outward, alignment)) continue;
+				// Rank every exit by angle. Only an exact tie favors the turn over going straight.
+				const float straightness = fabsf(XMVectorGetX(XMVector3Dot(outward, node.incoming)));
+				if (fabsf(alignment - bestAlignment) <= RailGeometryEpsilon && straightness >= bestStraightness) continue;
+				bestStraightness = straightness;
+				bestAlignment = alignment;
+				bestDistanceSq = node.distanceSq;
+				targetLine = i;
+				targetPoint = (float)endpoint;
+				targetPosition = point;
+				targetSign = direction;
+				continue;
+			}
 
 			for (int j = 0; j + 1 < line.pointCount; ++j)
 			{
@@ -2142,7 +2124,8 @@ struct hero_ : AliveCreation {
 				const XMVECTOR tangent = segment / sqrtf(lengthSq);
 				const float lookAlong = XMVectorGetX(XMVector3Dot(lookDirection, tangent));
 				const float alignment = fabsf(lookAlong);
-				if (alignment < minLookAlignment || alignment <= currentAlignment + lookAdvantage) continue;
+				if (alignment < currentAlignment - RailGeometryEpsilon ||
+					!AimingAlongRail(lookDirection, tangent * sign(lookAlong), alignment)) continue;
 
 				for (int k = first; k <= last; ++k)
 				{
@@ -2151,7 +2134,7 @@ struct hero_ : AliveCreation {
 					const float sourceLengthSq = XMVectorGetX(XMVector3LengthSq(sourceSpan));
 					if (sourceLengthSq < RailGeometryEpsilonSq) continue;
 					const float sourceAlignment = fabsf(XMVectorGetX(XMVector3Dot(sourceSpan, tangent)));
-					if (sourceAlignment > maxAlignment * sqrtf(sourceLengthSq)) continue;
+					if (sourceAlignment >= RailParallelAlignment * sqrtf(sourceLengthSq)) continue;
 
 					const float sourceTime = FindClosestRailApproachTime(
 						sourceSpan, sourceLengthSq, segment, lengthSq, sourceStart - start);
@@ -2169,8 +2152,9 @@ struct hero_ : AliveCreation {
 					if (ahead < -contactRadius) continue;
 
 					const float scoreDistanceSq = distanceSq + separationSq;
-					if (alignment < bestAlignment - RailTargetScoreTolerance ||
-						(fabsf(alignment - bestAlignment) <= RailTargetScoreTolerance && scoreDistanceSq >= bestDistanceSq)) continue;
+					if (alignment < bestAlignment - RailGeometryEpsilon ||
+						(fabsf(alignment - bestAlignment) <= RailGeometryEpsilon && scoreDistanceSq >= bestDistanceSq)) continue;
+					bestStraightness = fabsf(XMVectorGetX(XMVector3Dot(tangent, sourceTangent)));
 					bestAlignment = alignment;
 					bestDistanceSq = scoreDistanceSq;
 					targetSign = sign(lookAlong);
@@ -2181,28 +2165,40 @@ struct hero_ : AliveCreation {
 			}
 		}
 
-		if (targetLine < 0)
+		const bool sideStep = targetLine < 0;
+		if (sideStep && !FindStepToNearbyRail(origin, lookDirection, sourceTangent, current, node,
+			targetLine, targetPoint, targetPosition, targetSign)) return false;
+
+		const XMVECTOR offset = origin - targetPosition;
+		const float distance = XMVectorGetX(XMVector3Length(offset));
+		// Keep the incoming frame and jump momentum until this step reaches
+		// the turn. Only a gap or a turn from rest needs a longer transfer.
+		const float ahead = -XMVectorGetX(XMVector3Dot(offset, sourceTangent)) * sign(speed);
+		constexpr float positionTolerance = 0.001f;
+		if (!sideStep && fabsf(speed) > 0.2f && ahead > fabsf(speed) * deltaTime + positionTolerance)
+			return false;
+		railStepOffset = offset;
+		if (distance > RailGeometryEpsilon)
 		{
-			if (!FindStepToNearbyRail(origin, lookDirection, sourceTangent, current,
-				targetLine, targetPoint, targetPosition, targetSign)) return false;
-			railStepOffset = origin - targetPosition;
-			if (XMVectorGetX(XMVector3LengthSq(railStepOffset)) > RailGeometryEpsilonSq)
+			if (sideStep)
 				railStepTimeLeft = RailStepDuration;
+			else
+			{
+				crossingDistanceLeft = distance;
+				railStepOffset /= distance;
+			}
 		}
-		previousCrossingLine = lineIndex;
+		lastCrossingDirection = lookDirection;
 		lastCrossingPosition = targetPosition;
 		lineIndex = targetLine;
 		pointIndex = targetPoint;
 		posOnLine = targetPosition;
-		pos = railStepTimeLeft > 0.0f ? origin : targetPosition;
-		const XMVECTOR targetTangent = getSmoothTangent();
+		pos = origin;
+		lineTangent = getSmoothTangent();
+		const XMVECTOR incoming = sourceTangent * sign(fabsf(speed) > 0.001f ? speed : speedFactor);
+		const XMVECTOR outgoing = lineTangent * targetSign;
 		speed = fabsf(speed) * targetSign;
-
-		XMVECTOR retainedUp = upVector - targetTangent * XMVectorGetX(XMVector3Dot(upVector, targetTangent));
-		if (XMVectorGetX(XMVector3LengthSq(retainedUp)) < RailGeometryEpsilonSq)
-			retainedUp = sourceTangent - targetTangent * XMVectorGetX(XMVector3Dot(sourceTangent, targetTangent));
-		if (XMVectorGetX(XMVector3LengthSq(retainedUp)) > RailGeometryEpsilonSq)
-			SpreadLandingUpVector(lineIndex, (int)pointIndex, XMVector3Normalize(retainedUp));
+		railUp = OrthogonalizeRailUp(lineTangent, upVector, -incoming * XMVectorGetX(XMVector3Dot(upVector, outgoing)));
 
 		axisAngle = 0.0f;
 		axisAngleSpeed = 0.0f;
@@ -2224,6 +2220,15 @@ struct hero_ : AliveCreation {
 
 		const bool movingForward = speed > 0.0f;
 		float remainingDistance = fabsf(speed) * deltaTime;
+		// Spend the movement budget reaching the junction before advancing
+		// on the chosen rail. A slow or stationary player can still step over.
+		if (crossingDistanceLeft > 0.0f)
+		{
+			const float step = max(remainingDistance, GetRailContactRadius() * deltaTime / RailStepDuration);
+			const float approach = min(crossingDistanceLeft, step);
+			crossingDistanceLeft -= approach;
+			remainingDistance = max(0.0f, remainingDistance - approach);
+		}
 		bool leavesRail = false;
 
 		while (remainingDistance > 0.0f)
@@ -2262,7 +2267,6 @@ struct hero_ : AliveCreation {
 		{
 			XMVECTOR endpoint;
 			GetRailEnd(lineIndex, movingForward, endpoint, tangentSmooth);
-			lineTangent = tangentSmooth;
 			if (fabsf(speed) <= maxSpeed * RailEndMinSpeedRatio)
 			{
 				if (!railEndBraking)
@@ -2279,48 +2283,18 @@ struct hero_ : AliveCreation {
 		float t = clamp(pointIndex - (float)currIdx, 0.0f, 1.0f);
 		posOnLine = XMVectorLerp(pCurrent, pNext, t);
 
-		// ====================================================================
-		// СВЯЗЫВАНИЕ ЧЕРЕЗ СКОМПОНОВАННЫЙ МАССИВ upVector (ПЛАВНЫЙ БАЗИС КВАТЕРНИОНОВ)
-		// ====================================================================
-		// Извлекаем волнообразно распределенные апвекторы для левой и правой вершин отрезка
-		XMVECTOR upCurr = F2V(currentLine.upVector[currIdx]);
-		XMVECTOR upNext = F2V(currentLine.upVector[nextIdx]);
-
-		// Строим жестко ортогональные тройки векторов в вершинах, привязываясь к общему tangentSmooth
-		XMVECTOR rightCurr = XMVector3Normalize(XMVector3Cross(upCurr, tangentSmooth));
-		XMMATRIX matRotCurr = XMMatrixIdentity();
-		matRotCurr.r[0] = rightCurr; matRotCurr.r[1] = upCurr; matRotCurr.r[2] = tangentSmooth;
-		XMVECTOR qCurr = XMQuaternionRotationMatrix(matRotCurr);
-
-		XMVECTOR rightNext = XMVector3Normalize(XMVector3Cross(upNext, tangentSmooth));
-		XMMATRIX matRotNext = XMMatrixIdentity();
-		matRotNext.r[0] = rightNext; matRotNext.r[1] = upNext; matRotNext.r[2] = tangentSmooth;
-		XMVECTOR qNext = XMQuaternionRotationMatrix(matRotNext);
-
-		// Сферическая интерполяция кватернионов рельса (идеальная непрерывность на стыках без микро-кивков)
-		XMVECTOR qSmooth = XMQuaternionSlerp(qCurr, qNext, t);
-		XMMATRIX matSmooth = XMMatrixRotationQuaternion(qSmooth);
-
-		// Достаем идеально сглаженные опорные оси
-		XMVECTOR HeroRightBase = matSmooth.r[0];
-		XMVECTOR HeroUpBase = matSmooth.r[1];
-
+		railUp = TransportRailUp(lineTangent, tangentSmooth, railUp);
+		lineTangent = tangentSmooth;
 		// ====================================================================
 		// УПРАВЛЕНИЕ ТВИСТОМ ВОКРУГ СГЛАЖЕННОГО ТАНГЕНСА
 		// ====================================================================
-		XMMATRIX twistMatrix = XMMatrixRotationAxis(tangentSmooth, -axisAngle);
-		XMVECTOR HeroRealUp = XMVector3TransformNormal(HeroUpBase, twistMatrix);
-
-		// Жесткая финальная ортогонализация всей тройки осей
-		HeroRealUp = XMVector3Normalize(XMVectorSubtract(HeroRealUp, tangentSmooth * XMVectorGetX(XMVector3Dot(HeroRealUp, tangentSmooth))));
-		XMVECTOR HeroRight = XMVector3Normalize(XMVector3Cross(HeroRealUp, tangentSmooth));
-
-		XMVECTOR heroForward = tangentSmooth;
-
-		upVector = HeroRealUp;
-		rightVector = HeroRight;
-		forwardVector = heroForward;
+		const XMVECTOR twist = XMQuaternionRotationNormal(lineTangent, -axisAngle);
+		upVector = XMVector3Rotate(railUp, twist);
+		rightVector = XMVector3Normalize(XMVector3Cross(upVector, lineTangent));
+		forwardVector = lineTangent;
 		pos = posOnLine;
+		if (crossingDistanceLeft > 0.0f)
+			pos += railStepOffset * crossingDistanceLeft;
 		if (railStepTimeLeft > 0.0f)
 		{
 			railStepTimeLeft = max(0.0f, railStepTimeLeft - deltaTime);
@@ -2335,9 +2309,15 @@ struct hero_ : AliveCreation {
 
 			BeginRailEndFlight(tangentSmooth);
 			ProcessGravity(remainingDistance / fabsf(speed));
+			if (!gravity.mode)
+			{
+				// The residual step reached a new rail. Publish its basis at contact.
+				UpdateHeroOnLine(0.0f);
+				return;
+			}
 		}
 
-		Object::heroOnRails = getHeroOnRailsMatrix(heroForward, HeroRealUp, HeroRight);
+		Object::heroOnRails = getHeroOnRailsMatrix(forwardVector, upVector, rightVector);
 		if (leavesRail) Object::heroOnRails.r[3] = XMVectorSetW(pos, 1.0f);
 	}
 
@@ -2529,7 +2509,7 @@ struct hero_ : AliveCreation {
 		}
 	}
 
-	void DrawBow(float deltaTime) {
+	void DrawBow(float deltaTime, XMVECTOR renderPosition) {
 		if (aiming) {
 			XMMATRIX& base = mesh.model;
 
@@ -2547,7 +2527,7 @@ struct hero_ : AliveCreation {
 			XMMATRIX matrix = lookRot * base;
 			matrix = LerpMatrix(bowMesh.model, matrix, 0.75f);
 
-			float4 position = V2F(pos) + GetUpVectorFromMatrix(matrix) * 0.8f + GetLookVectorFromMatrix(matrix) * 0.9f;
+			float4 position = V2F(renderPosition) + GetUpVectorFromMatrix(matrix) * 0.8f + GetLookVectorFromMatrix(matrix) * 0.9f;
 			float4 p = position * 10000.f;
 
 			bowMesh.PlayAnimation(0);
@@ -2575,7 +2555,7 @@ struct hero_ : AliveCreation {
 		}
 	}
 
-	void DrawShield(float deltaTime) {
+	void DrawShield(float deltaTime, XMVECTOR renderPosition) {
 		if (blocking) {
 			XMMATRIX& base = mesh.model;
 
@@ -2593,7 +2573,7 @@ struct hero_ : AliveCreation {
 			XMMATRIX matrix = lookRot * base;
 			matrix = LerpMatrix(shieldMesh.model, matrix, 0.4f);
 
-			float4 position = V2F(pos) + GetUpVectorFromMatrix(matrix) * 0.8f + GetLookVectorFromMatrix(matrix) * 0.9f;
+			float4 position = V2F(renderPosition) + GetUpVectorFromMatrix(matrix) * 0.8f + GetLookVectorFromMatrix(matrix) * 0.9f;
 			float4 p = position * 10000.f;
 
 			shieldMesh.model = matrix;
@@ -2621,6 +2601,44 @@ hero_ hero;
 
 
 
+struct HeroRenderPose
+{
+	XMVECTOR position;
+	XMVECTOR rotation;
+	float landingOffset;
+	float speed;
+	float attractionProgress;
+	float jumpChargeProgress;
+
+	static HeroRenderPose Capture(const hero_& hero)
+	{
+		XMMATRIX basis = XMMatrixIdentity();
+		basis.r[0] = hero.rightVector;
+		basis.r[1] = hero.upVector;
+		basis.r[2] = hero.forwardVector;
+		// Interpolate the offset, since the landing timer resets from 1 to 0 at takeoff.
+		const float smoothLT = sqrtf(smoothstep(0, 1, hero.landingCoef));
+		const float landingCamAmp = 0.2f;
+		const float landingOffset = sinf(PI * smoothLT * 2) * (1 - smoothLT) * landingCamAmp * hero.lastJumpAmpPercent;
+		return {
+			hero.pos, XMQuaternionNormalize(XMQuaternionRotationMatrix(basis)),
+			landingOffset, fabsf(hero.speed), hero.gravity.acceleratedT, hero.jumpChargeProgress
+		};
+	}
+
+	static HeroRenderPose Interpolate(const HeroRenderPose& previous, const HeroRenderPose& current, float alpha)
+	{
+		return {
+			XMVectorLerp(previous.position, current.position, alpha),
+			XMQuaternionSlerp(previous.rotation, current.rotation, alpha),
+			lerp(previous.landingOffset, current.landingOffset, alpha),
+			lerp(previous.speed, current.speed, alpha),
+			lerp(previous.attractionProgress, current.attractionProgress, alpha),
+			lerp(previous.jumpChargeProgress, current.jumpChargeProgress, alpha)
+		};
+	}
+};
+
 struct gameCamera_ {
 
 	float lensAngle = 100;
@@ -2629,6 +2647,8 @@ struct gameCamera_ {
 
 	XMVECTOR smoothedHeroPos = XMVectorZero();
 	XMVECTOR smoothedHeroRotQ = XMQuaternionIdentity();
+	XMVECTOR previousHeroPos = XMVectorZero();
+	XMVECTOR previousHeroRotQ = XMQuaternionIdentity();
 	float railRollOffset = 0.0f;
 
 	// Глобальные координаты камеры
@@ -2636,12 +2656,17 @@ struct gameCamera_ {
 	XMVECTOR finalCameraAt = XMVectorZero();
 	XMVECTOR finalCameraUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
 
-	XMVECTOR GetWorldLookDirection() const
+	XMVECTOR GetWorldLookDirection(XMVECTOR rotation) const
 	{
 		const float pitch = inputController.mouse.pitch;
 		const float yaw = inputController.mouse.yaw;
 		const XMVECTOR localLook = XMVectorSet(-cosf(pitch) * sinf(yaw), -sinf(pitch), cosf(pitch) * cosf(yaw), 0);
-		return XMVector3Rotate(localLook, smoothedHeroRotQ);
+		return XMVector3Rotate(localLook, rotation);
+	}
+
+	XMVECTOR GetWorldLookDirection() const
+	{
+		return GetWorldLookDirection(smoothedHeroRotQ);
 	}
 
 	void PreserveLookAfterCrossing(XMVECTOR cameraForward)
@@ -2702,26 +2727,21 @@ struct gameCamera_ {
 		return viewMatrix;
 	}
 
-	void Update(float deltaTime)
+	void UpdateFollow(float deltaTime, const HeroRenderPose& pose)
 	{
-		float camRadius = 2.f; // Расстояние от камеры до героя
-
-		if (hero.respawnInProgress)
-		{
-			camRadius = lerp(1.5, camRadius, hero.gravity.acceleratedT);
-		}
-
-		XMVECTOR heroScale, heroRotQ, heroTranslation;
-		XMMatrixDecompose(&heroScale, &heroRotQ, &heroTranslation, Object::heroOnRails);
-
-		// Позицию берем строго из физических координат героя
-		heroTranslation = hero.pos;
+		previousHeroPos = smoothedHeroPos;
+		previousHeroRotQ = smoothedHeroRotQ;
 
 		// Сглаживание инерции (Защита от стартовых бросков)
 		if (cameraFirstFrame || hero.respawnInProgress)
 		{
-			smoothedHeroPos = heroTranslation;
-			smoothedHeroRotQ = heroRotQ;
+			if (cameraFirstFrame)
+			{
+				previousHeroPos = pose.position;
+				previousHeroRotQ = pose.rotation;
+			}
+			smoothedHeroPos = pose.position;
+			smoothedHeroRotQ = pose.rotation;
 			railRollOffset = 0.0f;
 			cameraFirstFrame = false;
 		}
@@ -2731,17 +2751,28 @@ struct gameCamera_ {
 			float posStep = 1.0f - ::std::exp(-posInertion * deltaTime);
 			float rotStep = 1.0f - ::std::exp(-rotInertion * deltaTime);
 
-			smoothedHeroPos = XMVectorLerp(smoothedHeroPos, heroTranslation, posStep);
+			smoothedHeroPos = XMVectorLerp(smoothedHeroPos, pose.position, posStep);
 			if (!hero.gravity.mode || hero.lineIndex == hero.lastLineIndex)
-				smoothedHeroRotQ = XMQuaternionSlerp(smoothedHeroRotQ, heroRotQ, rotStep);
+				smoothedHeroRotQ = XMQuaternionSlerp(smoothedHeroRotQ, pose.rotation, rotStep);
+		}
+	}
+
+	void UpdateView(float deltaTime, const HeroRenderPose& pose, float alpha)
+	{
+		float camRadius = 2.f; // Distance from the camera to the hero.
+
+		if (hero.respawnInProgress)
+		{
+			camRadius = lerp(1.5f, camRadius, pose.attractionProgress);
 		}
 
 		// Восстанавливаем сглаженную матрицу ориентации нити из кватерниона
-		XMMATRIX mSmoothedHero = XMMatrixRotationQuaternion(smoothedHeroRotQ);
+		const XMVECTOR frameRotation = XMQuaternionSlerp(previousHeroRotQ, smoothedHeroRotQ, alpha);
+		XMMATRIX mSmoothedHero = XMMatrixRotationQuaternion(frameRotation);
 		XMVECTOR smoothedUp = mSmoothedHero.r[1];
 		const float cosPitch = cosf(inputController.mouse.pitch);
-		const XMVECTOR camForward = GetWorldLookDirection();
-		finalCameraAt = smoothedHeroPos;
+		const XMVECTOR camForward = GetWorldLookDirection(frameRotation);
+		finalCameraAt = XMVectorLerp(previousHeroPos, smoothedHeroPos, alpha);
 		finalCameraEye = finalCameraAt - camForward * camRadius;
 
 		XMVECTOR camRight = XMVector3Normalize(XMVector3Cross(smoothedUp, camForward));
@@ -2759,12 +2790,10 @@ struct gameCamera_ {
 		float screenOffsetY = 1.335f;
 
 		//посадка на линию
-		float landingCamAmp = .2;
-		float smoothLT = pow(smoothstep(0, 1, hero.landingCoef),.5);
-		screenOffsetY -= sin(PI * smoothLT*2)*(1- smoothLT) * landingCamAmp * hero.lastJumpAmpPercent;
+		screenOffsetY -= pose.landingOffset;
 
 		// если камера смотрит сверху/снизу - смещаем пивот в центр - убираем оффсет. но если игрок дивигается - возвращаем (из за инерции)
-		screenOffsetY = lerp(screenOffsetY, 0, (1. - pow(abs(cosPitch), 5)) * (1 - abs(hero.speed / hero.maxSpeed)));
+		screenOffsetY = lerp(screenOffsetY, 0, (1. - pow(abs(cosPitch), 5)) * (1 - abs(pose.speed / hero.maxSpeed)));
 
 		XMVECTOR localScreenVerticalOffset = exactUp * screenOffsetY;
 
@@ -2775,9 +2804,6 @@ struct gameCamera_ {
 		XMMATRIX viewMatrix = calcCameraMatrix(camRight, exactUp, camForward, finalCameraEye);
 
 		constBufSet(viewMatrix);
-
-		// Стабильное обновление speedFactor для следующего кадра
-		hero.UpdateForwardInput(camForward);
 	}
 };
 
@@ -2803,11 +2829,7 @@ float processTimer()
 	float realDeltaTime = (float)(currentFrameTime - lastFrameTime) / 1000.f;
 	lastFrameTime = currentFrameTime;
 
-	if (realDeltaTime <= 0.0001f) {
-		realDeltaTime = 1.0f / 60.0f;
-	}
-
-	return realDeltaTime;
+	return max(realDeltaTime, 0.0f);
 }
 
 #include "sound\tracker.h"
@@ -4051,96 +4073,125 @@ namespace Loop
 		if (gameUiCapturesInput)
 		{
 			deltaTime = 0.0f;
-			inputController.jumpKeyIsDown = false;
-			hero.isCharging = false;
-			hero.chargeTimer = 0.0f;
-			hero.jumpChargeProgress = 1.0f;
 			hero.aiming = false;
 			ConstBuf::interp::DeleteExistingTween(hero.bowCharge);
 			hero.bowCharge = 0.0f;
 		}
 
+		static HeroRenderPose previousHeroPose = HeroRenderPose::Capture(hero);
+		static HeroRenderPose currentHeroPose = previousHeroPose;
+		static HeroRenderPose renderHeroPose = currentHeroPose;
 		if (GetActiveWindow() == hWnd && gameCam && !gameUiCapturesInput)
 		{
 			inputController.mouse.processInput();
 			hero.Respawn();
-			const bool spawning = hero.respawnInProgress;
+			if (cameraFirstFrame)
+			{
+				previousHeroPose = currentHeroPose = HeroRenderPose::Capture(hero);
+				gameCamera.UpdateFollow(0.0f, currentHeroPose);
+			}
 
-			const float FIXED_DT = 1.0f / 60.0f;
+			constexpr float physicsStep = 1.0f / 60.0f;
 			static float accumulator = 0.0f;
+			accumulator = min(accumulator + deltaTime, 0.1f);
+			const DWORD frameTime = GetTickCount();
 
-			accumulator += deltaTime;
-			if (accumulator > 0.1f) accumulator = 0.1f;
-
+			bool changedRailFrame = false;
 			// --- ФИКСИРОВАННЫЙ ШАГ (ТОЛЬКО ФИЗИКА) ---
-			while (accumulator >= FIXED_DT) {
-				if (!hero.dead && !hero.victory) {
+			while (accumulator >= physicsStep)
+			{
+				previousHeroPose = currentHeroPose;
+				bool switchedRail = false;
+				if (!hero.dead && !hero.victory)
+				{
+					const XMVECTOR look = gameCamera.GetWorldLookDirection();
+					const bool spawning = hero.respawnInProgress;
 					hero.pathControl.Process();
-					if (!hero.gravity.mode) hero.UpdateForwardInput(gameCamera.GetWorldLookDirection());
-					hero.ProcessMove(FIXED_DT);
-					hero.ProcessJump(FIXED_DT);
+					if (!hero.gravity.mode) hero.UpdateForwardInput(look);
+					const XMVECTOR oldForwardInput = hero.lineTangent * sign(hero.speedFactor);
+					const XMVECTOR oldUp = hero.upVector;
+					hero.ProcessMove(physicsStep);
+					const DWORD stepTime = frameTime - (DWORD)roundf((accumulator - physicsStep) * 1000.0f);
+					hero.ProcessJump(physicsStep, stepTime);
+					const int moveInput = (inputController.isForwardPressed() ? 1 : 0) -
+						(inputController.isBackwardPressed() ? 1 : 0);
 
-					hero.ProcessAttack(V2F(gameCamera.finalCameraEye), V2F(XMVector3Normalize(XMVectorSubtract(gameCamera.finalCameraAt, gameCamera.finalCameraEye))));
+					hero.ProcessAttack(V2F(gameCamera.finalCameraEye),
+						V2F(XMVector3Normalize(gameCamera.finalCameraAt - gameCamera.finalCameraEye)));
 					hero.ProcessDefense();
-					hero.ProcessArrows(enemySystem, FIXED_DT);
+					hero.ProcessArrows(enemySystem, physicsStep);
 
-					// Гравитацию и прыжки оставляем в фиксед-шаге
 					if (hero.gravity.mode)
 					{
-						hero.ProcessGravity(FIXED_DT, gameCamera.finalCameraAt - gameCamera.finalCameraEye);
-						hero.OrientHeroTowardsLineInAir(FIXED_DT);
+						hero.ProcessGravity(physicsStep, look);
+						if (hero.gravity.mode)
+							hero.OrientHeroTowardsLineInAir(physicsStep);
+						else
+						{
+							switchedRail = !spawning && hero.lineIndex != hero.lastLineIndex;
+							hero.UpdateHeroOnLine(0.0f);
+						}
 					}
-					// ВНИМАНИЕ: UpdateHeroOnLine(FIXED_DT) мы ОТСЮДА УБРАЛИ
+					else
+					{
+						switchedRail = hero.TrySwitchAtCrossing(look * (float)moveInput, physicsStep);
+						const int lineBeforeAdvance = hero.lineIndex;
+						hero.UpdateHeroOnLine(physicsStep);
+						switchedRail |= !hero.gravity.mode && hero.lineIndex != lineBeforeAdvance;
+					}
+					if (switchedRail)
+					{
+						hero.RemapForwardInput(look, oldForwardInput, oldUp, moveInput);
+						gameCamera.PreserveLookAfterCrossing(look);
+					}
 
-					hero.processLanding(FIXED_DT);
+					hero.processLanding(physicsStep);
 				}
 
 				hero.UpdateCollider();
-				hero.UpdateDamageState(FIXED_DT);
-
-				enemySystem.Update(FIXED_DT, hero.collider, hero);
-
+				hero.UpdateDamageState(physicsStep);
+				enemySystem.Update(physicsStep, hero.collider, hero);
 				CheckVictoryTrigger();
 				CheckPlayerEnemyCollisions();
-
-				// Камеру тоже убрали отсюда
-				// gameCamera.Update(FIXED_DT); 
-
 				processAmbient();
 
-				accumulator -= FIXED_DT;
+				currentHeroPose = HeroRenderPose::Capture(hero);
+				if (cameraFirstFrame)
+					previousHeroPose = currentHeroPose;
+				if (switchedRail)
+				{
+					// The orbit angles now use the new rail's frame.
+					previousHeroPose.rotation = currentHeroPose.rotation;
+					changedRailFrame = true;
+				}
+				gameCamera.UpdateFollow(physicsStep, currentHeroPose);
+				accumulator -= physicsStep;
 			}
 
-			// --- ПЕРЕМЕННЫЙ ШАГ (РЕНДЕР И РЕЛЬС) ---
-			// Обновляем позицию на рельсе с частотой кадров, чтобы совпадало с initPatches
+			const float alpha = accumulator / physicsStep;
+			renderHeroPose = HeroRenderPose::Interpolate(previousHeroPose, currentHeroPose, alpha);
 			if (!hero.dead && !hero.victory)
 			{
-				const XMVECTOR look = gameCamera.GetWorldLookDirection();
-				bool changedRailFrame = !spawning && !hero.gravity.mode && hero.lineIndex != hero.lastLineIndex;
-				if (!hero.gravity.mode)
-				{
-					const int moveInput = (inputController.isForwardPressed() ? 1 : 0) -
-						(inputController.isBackwardPressed() ? 1 : 0);
-					const XMVECTOR oldForwardInput = hero.lineTangent * sign(hero.speedFactor);
-					if (hero.TrySwitchAtCrossing(look * (float)moveInput, deltaTime))
-					{
-						changedRailFrame = true;
-						// Looking across a parallel gap gives no forward/backward sign.
-						const float oldForwardOnTarget = XMVectorGetX(XMVector3Dot(oldForwardInput, hero.lineTangent));
-						hero.speedFactor = fabsf(oldForwardOnTarget) > 0.05f ? oldForwardOnTarget : 0.0f;
-					}
-					hero.UpdateHeroOnLine(deltaTime);
-				}
-				if (changedRailFrame) gameCamera.PreserveLookAfterCrossing(look);
-				hero.mesh.model = inputController.mouse.getLookMatrix(Object::heroOnRails, hero.upVector,
+				auto& crouch = hero.mesh.playStates[2];
+				crouch.currentTime = (1.0f - renderHeroPose.jumpChargeProgress) * crouch.duration;
+				const XMMATRIX renderBasis = XMMatrixRotationQuaternion(renderHeroPose.rotation);
+				hero.mesh.model = inputController.mouse.getLookMatrix(renderBasis, renderBasis.r[1],
 					deltaTime, hero.changeDirSpeed, hero.mesh, changedRailFrame, hero.speedFactor);
 			}
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным
-			gameCamera.Update(deltaTime);
+			gameCamera.UpdateView(deltaTime, renderHeroPose, alpha);
 
 			ConstBuf::interp::UpdateTweens(deltaTime);
 			collision::UpdateColliders();
+		}
+		else
+		{
+			inputController.jumpKeyIsDown = false;
+			inputController.jumpReleased = false;
+			hero.isCharging = false;
+			hero.chargeTimer = 0.0f;
+			hero.jumpChargeProgress = 1.0f;
 		}
 
 		if (!isPrecalc)
@@ -4388,7 +4439,7 @@ namespace Loop
 			}
 			
 
-			float4 p = V2F(hero.pos * 10000.);
+			float4 p = V2F(renderHeroPose.position * 10000.);
 			Object::Mesh({
 				.obj = &hero.mesh,
 				.quality = 1,
@@ -4404,8 +4455,8 @@ namespace Loop
 				.deltaTime = deltaTime
 				});
 		}
-		hero.DrawShield(deltaTime);
-		hero.DrawBow(deltaTime);
+		hero.DrawShield(deltaTime, renderHeroPose.position);
+		hero.DrawBow(deltaTime, renderHeroPose.position);
 		hero.DrawArrows(deltaTime);
 
 		enemyRenderer.RenderColor(enemySystem, V2F(gameCamera.finalCameraEye), deltaTime);
@@ -4451,7 +4502,7 @@ namespace Loop
 			});*/
 				
 
-		Object::hero_pos = V2F(hero.pos);
+		Object::hero_pos = V2F(renderHeroPose.position);
 		
 		Object::Girl({
 				.quality = 1,

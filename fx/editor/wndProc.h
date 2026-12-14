@@ -102,10 +102,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_KEYUP:
 	{
-		if (wParam == VK_SPACE)
+		if (wParam == VK_SPACE && inputController.jumpKeyIsDown)
 		{
 			inputController.jumpKeyIsDown = false;
-			inputController.jumpKeyUpTime = timer::GetCounter();
+			// A new press may arrive before physics consumes this pair.
+			if (!inputController.jumpReleased)
+			{
+				inputController.releasedJumpDownTime = inputController.jumpKeyDownTime;
+				inputController.jumpKeyUpTime = (DWORD)GetMessageTime();
+				inputController.jumpReleased = true;
+			}
 		}
 		break;
 	}
@@ -122,7 +128,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (wParam == VK_SPACE && !(lParam & (1 << 30)))
 		{
 			inputController.jumpKeyIsDown = true;
-			inputController.jumpKeyDownTime = timer::GetCounter();
+			inputController.jumpKeyDownTime = (DWORD)GetMessageTime();
 		}
 
 		switch (wParam)
