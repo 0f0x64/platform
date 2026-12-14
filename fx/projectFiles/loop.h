@@ -56,6 +56,15 @@ struct inputController_ {
 		bool isInitialized = false;
 		float skeletonYaw = 0.0f;
 
+		void releaseCursor()
+		{
+			if (isInitialized)
+			{
+				isInitialized = false;
+				while (ShowCursor(TRUE) < 0); // √арантированно показываем системный курсор
+			}
+		}
+
 		void processInput()
 		{
 			RECT rect;
@@ -69,6 +78,7 @@ struct inputController_ {
 			{
 				if (!isInitialized)
 				{
+					while (ShowCursor(FALSE) >= 0); // ѕр€чем системный курсор при захвате камеры
 					SetCursorPos(centerX, centerY);
 					isInitialized = true;
 				}
@@ -4166,7 +4176,15 @@ namespace Loop
 		static HeroRenderPose renderHeroPose = currentHeroPose;
 		if (GetActiveWindow() == hWnd && gameCam && !gameUiCapturesInput)
 		{
-			inputController.mouse.processInput();
+			if (!hero.victory)
+			{
+				inputController.mouse.processInput();
+			}
+			else
+			{
+				inputController.mouse.releaseCursor();
+			}
+
 			hero.Respawn();
 			if (cameraFirstFrame)
 			{
