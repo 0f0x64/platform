@@ -846,6 +846,8 @@ struct hero_ : AliveCreation {
 		for (int i = 0; i < Object::starLineList.lineCount; ++i)
 		{
 			const auto& line = Object::starLineList.line[i];
+			// A tight curl can launch parallel to the rail we just left.
+			if (i == lastLineIndex && line.HasBendAt(speed > 0.0f)) continue;
 			float lineLength = 0.0f;
 			for (int j = 0; j + 1 < line.pointCount; ++j)
 				lineLength += XMVectorGetX(XMVector3Length(F2V(line.point[j + 1]) - F2V(line.point[j])));
@@ -1997,7 +1999,7 @@ struct hero_ : AliveCreation {
 		const int endIndex = forward ? source.pointCount - 1 : 0;
 		const XMVECTOR sourceEnd = F2V(source.point[endIndex]);
 		const float contact = GetRailContactRadius();
-		const bool leavingEnd = fabsf(alongSource) >= aimThreshold &&
+		const bool leavingEnd = !source.HasBendAt(forward) && fabsf(alongSource) >= aimThreshold &&
 			current == (forward ? endIndex - 1 : 0) &&
 			XMVectorGetX(XMVector3LengthSq(sourceEnd - origin)) <= contact * contact;
 		if (!leavingEnd && fabsf(alongSource) >= 0.99f) return false;

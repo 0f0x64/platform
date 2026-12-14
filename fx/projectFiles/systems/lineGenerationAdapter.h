@@ -23,7 +23,8 @@ namespace Object
             {
                 if (!segment || segment->points.size() < 2 || segment->points.size() > std::size(storage.basePoint) ||
                     segment->points.size() > std::size(storage.point) ||
-                    !segment->startTip.IsValid() || !segment->endTip.IsValid())
+                    segment->startBendPoints < 0 || segment->endBendPoints < 0 ||
+                    static_cast<std::size_t>(segment->startBendPoints) + segment->endBendPoints > segment->points.size() - 2)
                 {
                     return false;
                 }
@@ -42,15 +43,16 @@ namespace Object
             {
                 auto& line = starLineList.line[starLineList.lineCount++];
                 line.baseColor = color;
-                line.startTip = segment->startTip;
-                line.endTip = segment->endTip;
+                line.startBendPoints = segment->startBendPoints;
+                line.endBendPoints = segment->endBendPoints;
                 line.basePointCount = line.pointCount = static_cast<int>(segment->points.size());
                 for (int pointIndex = 0; pointIndex < line.pointCount; ++pointIndex)
                 {
                     const auto& position = segment->points[pointIndex];
                     line.basePoint[pointIndex] = line.point[pointIndex] = {position.x, position.y, position.z, 0};
-                    line.upVector[pointIndex] = {0, 1, 0, 0};
                 }
+                if (line.startBendPoints || line.endBendPoints) smoothStarline(line);
+                std::fill_n(line.upVector, line.pointCount, float4{0, 1, 0, 0});
                 BuildLineAABB(line);
             }
 

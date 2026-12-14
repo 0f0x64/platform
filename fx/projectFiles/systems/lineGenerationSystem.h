@@ -12,28 +12,12 @@ namespace LineGeneration
 {
     using Position = StarGeneration::Position;
 
-    // Keep visual extensions outside the playable path so even a full curl
-    // leaves the launch tangent and landing point unchanged.
-    struct GapTip
-    {
-        static constexpr int maxSteps = 10;
-        Position offsets[maxSteps]{};
-        int count = 0;
-        float arcLength = 0;
-
-        bool IsValid() const
-        {
-            if (count < 0 || count > maxSteps || !std::isfinite(arcLength) || arcLength < 0) return false;
-            for (int i = 0; i < count; ++i)
-                if (!offsets[i].IsFinite()) return false;
-            return true;
-        }
-    };
-
     struct Segment
     {
         std::vector<Position> points;
-        GapTip startTip, endTip;
+        // Already sampled arcs, excluding their shared endpoints with the main curve.
+        int startBendPoints = 0;
+        int endBendPoints = 0;
     };
 
     struct Connection
@@ -128,27 +112,39 @@ namespace LineGeneration
         // Curl away from the adjacent rail at overlaps and into the opening at gaps.
         const double gapRadius = gapOffset > 0 ? gapOffset : settings.gapLength * 0.25;
         const double sweep = settings.gapBend * 3.141592653589793;
-        const auto makeTip = [&](GapTip& tip, const Position& endpoint, const Position& inner, double radius)
+        constexpr int stepsPerHalfTurn = 10;
+        const int steps = static_cast<int>(std::ceil(settings.gapBend * stepsPerHalfTurn));
+        const int bendPoints = steps > 0 ? steps + 1 : 0;
+        const double turn = gapOffset > 0 ? -1.0 : 1.0;
+        const double step = steps > 0 ? turn * sweep / steps : 0.0;
+        const auto makeBend = [&](std::vector<Position>& points, int origin, int direction, double radius)
         {
+            const auto& endpoint = points[origin];
+            const auto& inner = points[origin - direction];
             const double x = static_cast<double>(endpoint.x) - inner.x;
             const double y = static_cast<double>(endpoint.y) - inner.y;
             const double z = static_cast<double>(endpoint.z) - inner.z;
             const double along = (x * dx + y * dy + z * dz) / distance;
             const double lateral = x * nx + y * ny + z * nz;
             const double angle = std::atan2(lateral, along);
-            const double turn = gapOffset > 0 ? -1.0 : 1.0;
-            tip.count = static_cast<int>(std::ceil(settings.gapBend * GapTip::maxSteps));
-            tip.arcLength = static_cast<float>(radius * sweep);
-            for (int i = 0; i < tip.count; ++i)
+            // Intersections of adjacent tangents keep the first and last edges
+            // parallel to the exact entry and launch directions, even for one step.
+            const double halfEdge = radius * std::tan(std::abs(step) * 0.5);
+            double u = 0, v = 0;
+            for (int i = 0; i <= steps; ++i)
             {
-                // A chord points halfway between the start and end tangents.
-                const double halfAngle = 0.5 * sweep * (i + 1) / tip.count;
-                const double chord = 2 * radius * std::sin(halfAngle);
-                const double u = chord * std::cos(angle + turn * halfAngle) / distance;
-                const double v = chord * std::sin(angle + turn * halfAngle);
-                tip.offsets[i] = {static_cast<float>(dx * u + nx * v),
-                    static_cast<float>(dy * u + ny * v), static_cast<float>(dz * u + nz * v)};
+                const double a = angle + i * step;
+                const double edge = i == 0 || i == steps ? halfEdge : 2 * halfEdge;
+                u += edge * std::cos(a) / distance;
+                v += edge * std::sin(a);
+                const int index = origin + direction * (i + 1);
+                Position point{static_cast<float>(endpoint.x + dx * u + nx * v),
+                    static_cast<float>(endpoint.y + dy * u + ny * v),
+                    static_cast<float>(endpoint.z + dz * u + nz * v)};
+                if (!point.IsFinite() || point == points[index - direction]) return false;
+                points[index] = point;
             }
+            return true;
         };
 
         std::vector<Segment> result;
@@ -165,7 +161,11 @@ namespace LineGeneration
             const double startOffset = gapBefore ? gapOffset : 0.0;
             const double endOffset = gapAfter ? -gapOffset : 0.0;
             Segment segment;
-            segment.points.reserve(settings.samplesPerSegment);
+            segment.startBendPoints = gapBefore ? bendPoints : 0;
+            segment.endBendPoints = gapAfter ? bendPoints : 0;
+            const int first = segment.startBendPoints;
+            const int last = first + settings.samplesPerSegment - 1;
+            segment.points.resize(last + 1 + segment.endBendPoints);
             for (int sampleIndex = 0; sampleIndex < settings.samplesPerSegment; ++sampleIndex)
             {
                 const double t = static_cast<double>(sampleIndex) / (settings.samplesPerSegment - 1);
@@ -176,21 +176,16 @@ namespace LineGeneration
                 Position point{static_cast<float>(start.x + dx * along + nx * lateral),
                     static_cast<float>(start.y + dy * along + ny * lateral),
                     static_cast<float>(start.z + dz * along + nz * lateral)};
-                if (!point.IsFinite() || (!segment.points.empty() && point == segment.points.back()))
+                if (!point.IsFinite() || (sampleIndex > 0 && point == segment.points[first + sampleIndex - 1]))
                 {
                     return false;
                 }
 
-                segment.points.push_back(point);
+                segment.points[first + sampleIndex] = point;
             }
-            if (settings.gapBend > 0 && (gapBefore || gapAfter))
-            {
-                const auto& p = segment.points;
-                const double radius = (std::min)(gapRadius, length * 0.25);
-                if (gapBefore) makeTip(segment.startTip, p.front(), p[1], radius);
-                if (gapAfter) makeTip(segment.endTip, p.back(), p[p.size() - 2], radius);
-                if (!segment.startTip.IsValid() || !segment.endTip.IsValid()) return false;
-            }
+            const double radius = (std::min)(gapRadius, length * 0.25);
+            if (segment.startBendPoints && !makeBend(segment.points, first, -1, radius)) return false;
+            if (segment.endBendPoints && !makeBend(segment.points, last, 1, radius)) return false;
             result.push_back(std::move(segment));
             remainingLength -= length;
             cursor += length;
