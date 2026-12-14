@@ -22,7 +22,8 @@ namespace Object
             for (const auto* segment : segments)
             {
                 if (!segment || segment->points.size() < 2 || segment->points.size() > std::size(storage.basePoint) ||
-                    segment->points.size() > std::size(storage.point))
+                    segment->points.size() > std::size(storage.point) ||
+                    !segment->startTip.IsValid() || !segment->endTip.IsValid())
                 {
                     return false;
                 }
@@ -41,6 +42,8 @@ namespace Object
             {
                 auto& line = starLineList.line[starLineList.lineCount++];
                 line.baseColor = color;
+                line.startTip = segment->startTip;
+                line.endTip = segment->endTip;
                 line.basePointCount = line.pointCount = static_cast<int>(segment->points.size());
                 for (int pointIndex = 0; pointIndex < line.pointCount; ++pointIndex)
                 {

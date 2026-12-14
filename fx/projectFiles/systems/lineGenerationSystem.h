@@ -12,9 +12,28 @@ namespace LineGeneration
 {
     using Position = StarGeneration::Position;
 
+    // Keep visual extensions outside the playable path so even a full curl
+    // leaves the launch tangent and landing point unchanged.
+    struct GapTip
+    {
+        static constexpr int maxSteps = 10;
+        Position offsets[maxSteps]{};
+        int count = 0;
+        float arcLength = 0;
+
+        bool IsValid() const
+        {
+            if (count < 0 || count > maxSteps || !std::isfinite(arcLength) || arcLength < 0) return false;
+            for (int i = 0; i < count; ++i)
+                if (!offsets[i].IsFinite()) return false;
+            return true;
+        }
+    };
+
     struct Segment
     {
         std::vector<Position> points;
+        GapTip startTip, endTip;
     };
 
     struct Connection
@@ -32,12 +51,13 @@ namespace LineGeneration
         float minSegmentLength = 1;
         float maxSegmentLength = 1000;
         float overlap = 0;
-        float endBend = 0;
+        float endBend = 0; // S-shaped bend along the whole segment.
         int samplesPerSegment = 17;
         std::uint32_t seed = 42;
         // A positive overlap replaces a longitudinal gap with neighboring ends.
         float gapOverlap = 0;
         float gapLateralSeparation = 2;
+        float gapBend = 0; // Fraction of a half turn at a gap: 0 = off, 0.5 = 90 degrees, 1 = 180 degrees.
 
         bool IsValid() const
         {
@@ -48,7 +68,8 @@ namespace LineGeneration
                    std::isfinite(maxSegmentLength) && maxSegmentLength >= minSegmentLength && std::isfinite(overlap) &&
                    overlap >= 0 && overlap < minSegmentLength && std::isfinite(endBend) && endBend >= 0 &&
                    std::isfinite(gapOverlap) && gapOverlap >= 0 && gapOverlap < minSegmentLength &&
-                   std::isfinite(gapLateralSeparation) && gapLateralSeparation > 0;
+                   std::isfinite(gapLateralSeparation) && gapLateralSeparation > 0 &&
+                   std::isfinite(gapBend) && gapBend >= 0 && gapBend <= 1;
         }
     };
 
@@ -103,6 +124,33 @@ namespace LineGeneration
         ny /= normalLength;
         nz /= normalLength;
 
+        // Continue the endpoint tangent with a circular arc in the bend plane.
+        // Curl away from the adjacent rail at overlaps and into the opening at gaps.
+        const double gapRadius = gapOffset > 0 ? gapOffset : settings.gapLength * 0.25;
+        const double sweep = settings.gapBend * 3.141592653589793;
+        const auto makeTip = [&](GapTip& tip, const Position& endpoint, const Position& inner, double radius)
+        {
+            const double x = static_cast<double>(endpoint.x) - inner.x;
+            const double y = static_cast<double>(endpoint.y) - inner.y;
+            const double z = static_cast<double>(endpoint.z) - inner.z;
+            const double along = (x * dx + y * dy + z * dz) / distance;
+            const double lateral = x * nx + y * ny + z * nz;
+            const double angle = std::atan2(lateral, along);
+            const double turn = gapOffset > 0 ? -1.0 : 1.0;
+            tip.count = static_cast<int>(std::ceil(settings.gapBend * GapTip::maxSteps));
+            tip.arcLength = static_cast<float>(radius * sweep);
+            for (int i = 0; i < tip.count; ++i)
+            {
+                // A chord points halfway between the start and end tangents.
+                const double halfAngle = 0.5 * sweep * (i + 1) / tip.count;
+                const double chord = 2 * radius * std::sin(halfAngle);
+                const double u = chord * std::cos(angle + turn * halfAngle) / distance;
+                const double v = chord * std::sin(angle + turn * halfAngle);
+                tip.offsets[i] = {static_cast<float>(dx * u + nx * v),
+                    static_cast<float>(dy * u + ny * v), static_cast<float>(dz * u + nz * v)};
+            }
+        };
+
         std::vector<Segment> result;
         result.reserve(settings.segmentCount);
         double cursor = 0;
@@ -112,8 +160,10 @@ namespace LineGeneration
             const double low = (std::max)(minLength, remainingLength - remainingSegments * maxLength);
             const double high = (std::min)(maxLength, remainingLength - remainingSegments * minLength);
             const double length = remainingSegments == 0 ? remainingLength : low + nextRandom() * (high - low);
-            const double startOffset = segmentIndex > 0 && gapMask[segmentIndex - 1] ? gapOffset : 0.0;
-            const double endOffset = remainingSegments > 0 && gapMask[segmentIndex] ? -gapOffset : 0.0;
+            const bool gapBefore = segmentIndex > 0 && gapMask[segmentIndex - 1];
+            const bool gapAfter = remainingSegments > 0 && gapMask[segmentIndex];
+            const double startOffset = gapBefore ? gapOffset : 0.0;
+            const double endOffset = gapAfter ? -gapOffset : 0.0;
             Segment segment;
             segment.points.reserve(settings.samplesPerSegment);
             for (int sampleIndex = 0; sampleIndex < settings.samplesPerSegment; ++sampleIndex)
@@ -132,6 +182,14 @@ namespace LineGeneration
                 }
 
                 segment.points.push_back(point);
+            }
+            if (settings.gapBend > 0 && (gapBefore || gapAfter))
+            {
+                const auto& p = segment.points;
+                const double radius = (std::min)(gapRadius, length * 0.25);
+                if (gapBefore) makeTip(segment.startTip, p.front(), p[1], radius);
+                if (gapAfter) makeTip(segment.endTip, p.back(), p[p.size() - 2], radius);
+                if (!segment.startTip.IsValid() || !segment.endTip.IsValid()) return false;
             }
             result.push_back(std::move(segment));
             remainingLength -= length;

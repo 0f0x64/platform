@@ -25,6 +25,8 @@ namespace Object
         {
             auto& line = starLineList.line[starLineList.lineCount++];
             line.baseColor = color;
+            line.startTip = {};
+            line.endTip = {};
             line.basePointCount = line.pointCount = 1;
             const auto& position = star.position;
             line.basePoint[0] = line.point[0] = {position.x, position.y, position.z, starRadius};

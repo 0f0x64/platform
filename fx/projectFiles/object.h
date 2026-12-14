@@ -1,4 +1,6 @@
 
+#include "systems/lineGenerationSystem.h"
+
 float distance(const float4& p1, const float4& p2) {
 	float dx = p2.x - p1.x;
 	float dy = p2.y - p1.y;
@@ -2802,6 +2804,7 @@ namespace Object {
 		float4 upVector[smoothPointMAX];
 		int basePointCount = 0;
 		int pointCount = 0;
+		LineGeneration::GapTip startTip, endTip;
 
 		XMFLOAT3 aabbMin; // Минимальные координаты AABB (Axis-Aligned Bounding Box)
 		XMFLOAT3 aabbMax; // Максимальные координаты AABB (Axis-Aligned Bounding Box)
@@ -5795,13 +5798,15 @@ namespace Object {
 			return true;  // Временно: включаем все линии
 		}
 
-		const float minX = line.aabbMin.x;
-		const float minY = line.aabbMin.y;
-		const float minZ = line.aabbMin.z;
+		// Include the visible tips in culling without expanding the collision bounds.
+		const float margin = (std::max)(line.startTip.arcLength, line.endTip.arcLength);
+		const float minX = line.aabbMin.x - margin;
+		const float minY = line.aabbMin.y - margin;
+		const float minZ = line.aabbMin.z - margin;
 
-		const float maxX = line.aabbMax.x;
-		const float maxY = line.aabbMax.y;
-		const float maxZ = line.aabbMax.z;
+		const float maxX = line.aabbMax.x + margin;
+		const float maxY = line.aabbMax.y + margin;
+		const float maxZ = line.aabbMax.z + margin;
 
 		XMVECTOR corners[8] =
 		{
@@ -5935,7 +5940,7 @@ namespace Object {
 		if (line.pointCount < 2 || baseParticles <= 0)
 			return 1;
 
-		const float length = CalculateLineLength(line);
+		const float length = CalculateLineLength(line) + line.startTip.arcLength + line.endTip.arcLength;
 
 		if (length <= 0.0f)
 			return 1;
@@ -5948,6 +5953,27 @@ namespace Object {
 			: 1;
 	}
 	
+
+	template<std::size_t N>
+	int CopyMazePoints(const starline& line, float4 (&points)[N])
+	{
+		static_assert(N >= smoothPointMAX + 2 * LineGeneration::GapTip::maxSteps);
+		int count = 0;
+		// Both tips are sampled outwards, so traverse the first one backwards.
+		for (int i = line.startTip.count - 1; i >= 0; --i)
+		{
+			const auto& p = line.startTip.offsets[i];
+			points[count++] = line.point[0] + float4{p.x, p.y, p.z, 0};
+		}
+		for (int i = 0; i < line.pointCount; ++i)
+			points[count++] = line.point[i];
+		for (int i = 0; i < line.endTip.count; ++i)
+		{
+			const auto& p = line.endTip.offsets[i];
+			points[count++] = line.point[line.pointCount - 1] + float4{p.x, p.y, p.z, 0};
+		}
+		return count;
+	}
 
 	cmd(Maze, int count, int skipper, pMode mode, int r, int g, int b)
 	{
@@ -5995,12 +6021,7 @@ namespace Object {
 			};
 
 			vs::maze.params.particlesCount = particlesCount;
-			vs::maze.params.basePointsCount = line.pointCount;
-
-			for (int j = 0; j < line.pointCount; j++)
-			{
-				vs::maze.params.basePoint[j] = line.point[j];
-			}
+			vs::maze.params.basePointsCount = CopyMazePoints(line, vs::maze.params.basePoint);
 
 			vs::maze.set();
 
@@ -7022,7 +7043,6 @@ namespace Object {
 #include "systems/starGenerationAdapter.h"
 #include "systems/starGenerationSystem.h"
 #include "systems/starGenerationTypes.h"
-#include "systems/lineGenerationSystem.h"
 #include "systems/lineGenerationAdapter.h"
 namespace Object
 {
@@ -7310,6 +7330,7 @@ inline bool BuildGeminiLocation()
 	s.gapOverlap = 3.0f;
 	s.gapLateralSeparation = 2.0f;
 	s.endBend = 0.04f;
+	s.gapBend = 0.9f;
 	s.samplesPerSegment = 17;
 	s.seed = SEED;
 
