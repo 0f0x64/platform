@@ -1799,8 +1799,8 @@ struct hero_ : AliveCreation {
 			mesh.playStates[3].weight = 1 - weight;
 
 			float animSpeed = pow(absSpeed / 12.0f, 0.25f);
-			mesh.playStates[13].speed = animSpeed * 0.5f;
-			mesh.playStates[3].speed = animSpeed;
+			mesh.playStates[13].speed = animSpeed * 1.5f;
+			mesh.playStates[3].speed = animSpeed * 0.5f;
 
 			mesh.PlayAnimation(3);
 			mesh.PlayAnimation(13);
