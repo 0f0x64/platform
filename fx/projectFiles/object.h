@@ -2218,7 +2218,7 @@ namespace Object {
 	//	}
 	//};
 
-	cmd(Show, 
+	cmd(Show,
 		texture geometry,
 		texture normals,
 		int8u quality,
@@ -2226,20 +2226,20 @@ namespace Object {
 		int pos_y,
 		int pos_z,
 		int glow
-		)
+	)
 	{
 		reflect;
 
-		#if EditMode //dynamic limits
-			auto r = max(Textures::Texture[(int)in.geometry].size.x, Textures::Texture[(int)in.geometry].size.y);
-			auto mipMaps = Textures::Texture[(int)in.geometry].mipMaps;
-			cmdParamDesc[cmdCounter - 1].param[2]._min = 0;
-			cmdParamDesc[cmdCounter - 1].param[2]._max = max((mipMaps ? (UINT)(_log2(r)) : 0)-2,0);
-		#endif
+#if EditMode //dynamic limits
+		auto r = max(Textures::Texture[(int)in.geometry].size.x, Textures::Texture[(int)in.geometry].size.y);
+		auto mipMaps = Textures::Texture[(int)in.geometry].mipMaps;
+		cmdParamDesc[cmdCounter - 1].param[2]._min = 0;
+		cmdParamDesc[cmdCounter - 1].param[2]._max = max((mipMaps ? (UINT)(_log2(r)) : 0) - 2, 0);
+#endif
 
 		int denom = (int)pow(2, (float)in.quality);
 		float q = intToFloatDenom;
-		
+
 		int gX = Textures::Texture[(int)in.geometry].size.x / denom;
 		int gY = Textures::Texture[(int)in.geometry].size.y / denom;
 
@@ -2266,7 +2266,7 @@ namespace Object {
 
 		vs::objViewer.set();
 
-		ps::basic = 
+		ps::basic =
 		{
 			.params = {
 				#if EditMode
@@ -2298,42 +2298,42 @@ namespace Object {
 		{
 			ps::basicLow.set();
 		}
-		
+
 
 		//Drawer::NullDrawer({(int)gX*(int)gY,1});
 		if (in.glow == 0)
 		{
-			Drawer::NullDrawer({ 1, (int)gX * (int)gY/ 10394 });
+			Drawer::NullDrawer({ 1, (int)gX * (int)gY / 10394 });
 		}
 		else
 		{
 			Drawer::NullDrawer({ 1, (int)gX * (int)gY });
 		}
 
-		
+
 	}
 
-	
 
-	enum class pMode { point,glow };
-	enum class triMode { on,off };
-	
+
+	enum class pMode { point, glow };
+	enum class triMode { on, off };
+
 	void psModeSet(pMode mode)
 	{
 		switch (mode)
 		{
-			case pMode::point:
-			{
-				ps::basic = { .params = {.hilight = 0.f } };
-				ps::basic.set();
-				break;
-			}
-			case pMode::glow:
-			{
-				ps::basicLow = { .params = {.hilight = 0.f } };
-				ps::basicLow.set();
-				break;
-			}
+		case pMode::point:
+		{
+			ps::basic = { .params = {.hilight = 0.f } };
+			ps::basic.set();
+			break;
+		}
+		case pMode::glow:
+		{
+			ps::basicLow = { .params = {.hilight = 0.f } };
+			ps::basicLow.set();
+			break;
+		}
 		}
 	}
 
@@ -2394,15 +2394,15 @@ namespace Object {
 				.gY = gY,
 				.mode = (int)in.mode,
 				.skipper = in.skipper,
-				.base_color=float4(in.r/100.,in.g/100.,in.b/100.,1)
+				.base_color = float4(in.r / 100.,in.g / 100.,in.b / 100.,1)
 			},
 		};
 
 		vs::insideNebula.set();
 
-		Drawer::NullDrawer({1,(int)gX*(int)gY});
+		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(Blob, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2429,7 +2429,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-	
+
 	}
 
 	cmd(Pearl, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2456,7 +2456,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-	
+
 	}
 
 	cmd(LeoStar, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2483,7 +2483,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-	
+
 	}
 
 	cmd(CapStar, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2510,10 +2510,10 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
-	
+
 
 	cmd(Tau, int count, int skipper, pMode mode, int r, int g, int b)
 	{
@@ -2539,12 +2539,12 @@ namespace Object {
 				//}
 			},
 		};
-		
+
 		vs::Tau.set();
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 #if EditMode
@@ -2625,7 +2625,7 @@ namespace Object {
 
 	}
 
-	cmd(Mesh, MeshInstance* obj, int quality, int xPos, int yPos, int zPos, int brightness, int tickness, switcher stencil,int zoom, int onLineOfs, int jumpCharge, float deltaTime, XMMATRIX* model = nullptr)
+	cmd(Mesh, MeshInstance* obj, int quality, int xPos, int yPos, int zPos, int brightness, int tickness, switcher stencil, int zoom, int onLineOfs, int jumpCharge, float deltaTime, XMMATRIX* model = nullptr)
 	{
 		reflect;
 
@@ -2641,7 +2641,7 @@ namespace Object {
 		if (in.stencil == switcher::on)
 		{
 			uint32_t triCnt = (in.obj && in.obj->asset && in.obj->asset->loaded) ? in.obj->asset->triangleCount : ConstBuf::triangleCount;
-			ShowMesh(in.obj, (int)triCnt,1,pMode::point,0,0,0, triMode::on, in.xPos, in.yPos, in.zPos,in.brightness,in.tickness,in.zoom,in.onLineOfs, in.jumpCharge, in.deltaTime, in.model);
+			ShowMesh(in.obj, (int)triCnt, 1, pMode::point, 0, 0, 0, triMode::on, in.xPos, in.yPos, in.zPos, in.brightness, in.tickness, in.zoom, in.onLineOfs, in.jumpCharge, in.deltaTime, in.model);
 		}
 
 		Culling::Set({ cullmode::off });
@@ -2651,7 +2651,7 @@ namespace Object {
 			.op = blendop::add
 			});
 
-		ShowMesh(in.obj, count, 1, pMode::point, 100, 252, 1400, triMode::off, in.xPos, in.yPos, in.zPos, in.brightness, in.tickness,in.zoom, in.onLineOfs, in.jumpCharge, in.deltaTime, in.model);
+		ShowMesh(in.obj, count, 1, pMode::point, 100, 252, 1400, triMode::off, in.xPos, in.yPos, in.zPos, in.brightness, in.tickness, in.zoom, in.onLineOfs, in.jumpCharge, in.deltaTime, in.model);
 	}
 
 #endif
@@ -2706,7 +2706,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(Nebula2, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2733,7 +2733,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(vrg, int count, int skipper, pMode mode, int r, int g, int b)
@@ -2790,7 +2790,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	const int smoothPointMAX = 1000;
@@ -2815,7 +2815,7 @@ namespace Object {
 
 	int currentLine = -1;
 	int currentPoint = 0;
-	
+
 	cmd(SetLineCount, int lineCount)
 	{
 		reflect;
@@ -2824,26 +2824,26 @@ namespace Object {
 
 	const int denom = 1;
 
-	cmd(SetPointPosInLine, int line, int point, int x,int y, int z, int a)
+	cmd(SetPointPosInLine, int line, int point, int x, int y, int z, int a)
 	{
 		reflect;
-		starLineList.line[in.line].basePoint[in.point] = float4(in.x/ (float)denom,in.y/ (float)denom,in.z/ (float)denom,in.a);
+		starLineList.line[in.line].basePoint[in.point] = float4(in.x / (float)denom, in.y / (float)denom, in.z / (float)denom, in.a);
 	}
 
-	cmd(AddPointToLine, int x, int y, int z, int a=0)
+	cmd(AddPointToLine, int x, int y, int z, int a = 0)
 	{
 		reflect;
 		starLineList.line[currentLine].basePoint[currentPoint++] = float4(in.x / (float)denom, in.y / (float)denom, in.z / (float)denom, in.a);
 		starLineList.line[currentLine].basePointCount = currentPoint;
 	}
 
-	void AddPoint( float4 p)
+	void AddPoint(float4 p)
 	{
 		starLineList.line[currentLine].basePoint[currentPoint++] = p;
 		starLineList.line[currentLine].basePointCount = currentPoint;
 	}
 
-	
+
 
 
 
@@ -2851,12 +2851,12 @@ namespace Object {
 		line.pointCount = 0; // Сбрасываем старый результат сглаживания
 
 		float totalLength = 0;
-		for (int i = 0; i < line.basePointCount-1; i++)
+		for (int i = 0; i < line.basePointCount - 1; i++)
 		{
 			totalLength += distance(line.basePoint[i], line.basePoint[i + 1]);
 		}
 
-		int stepsPerSegment = totalLength/25.;
+		int stepsPerSegment = totalLength / 25.;
 		if (stepsPerSegment < 2) stepsPerSegment = 2;
 
 		// Если исходных точек недостаточно для сглаживания или шаг некорректен
@@ -2953,7 +2953,7 @@ namespace Object {
 				}
 
 				float t = (float)step / (float)stepsPerSegment;
-				line.point[line.pointCount] = lerp3(line.basePoint[i],line.basePoint[i+1],t);
+				line.point[line.pointCount] = lerp3(line.basePoint[i], line.basePoint[i + 1], t);
 				line.pointCount++;
 			}
 		}
@@ -3058,7 +3058,7 @@ namespace Object {
 		// и от нулевого/отрицательного коэффициента искажений.
 		if (line.pointCount < 4 || coefficient <= 0.0) // <-- 0.0f изменено на 0.0
 			return;
-		
+
 		// ========================================================================
 		// ПАРАМЕТРЫ ЭФФЕКТОВ (крути их для настройки внешнего вида)
 		// ========================================================================
@@ -3259,7 +3259,7 @@ namespace Object {
 	{
 		currentLine++;
 		currentPoint = 0;
-		starLineList.lineCount = currentLine+1;
+		starLineList.lineCount = currentLine + 1;
 	}
 
 	cmd(NewStar, int x, int y, int z, int rad, int r, int g, int b, int brightness)
@@ -3279,7 +3279,7 @@ namespace Object {
 	}
 
 	float4 gemini[] = {
-		
+
 		// Pollux Line (Right Branch)
 		{  0.95f,  0.72f,  0.0f,  0.0f }, // Pollux
 		{  0.58f,  0.41f,  0.0f,  1.0f }, // Wasat
@@ -3307,7 +3307,7 @@ namespace Object {
 	void genSegment(float4 start, float4 end)
 	{
 		NewLine();
-		int seg = distance(start,end)*20.;
+		int seg = distance(start, end) * 20.;
 		if (seg == 0) seg += 2;
 		for (int k = 0; k <= seg; k++)
 		{
@@ -3327,7 +3327,7 @@ namespace Object {
 			AddPoint(p);
 		}
 	}
-	
+
 	//поменял название чтобы просто выключить из обработки
 	void initPatches1(float pathTime)
 	{
@@ -3336,16 +3336,16 @@ namespace Object {
 		// 
 		//-----------------------------------------
 		//-----------start user space--------------
-		
+
 		int starsCount = sizeof(gemini) / sizeof(float4);
-		
+
 		srand(100);
 
 		/*for (int i = 0; i < starsCount; i++)
 		{
 			gemini[i].z = getRandFloat();
 		}
-		
+
 		genSegment(gemini[0], gemini[1]);
 		genSegment(gemini[1], gemini[2]);
 		genSegment(gemini[2], gemini[3]);
@@ -3363,9 +3363,9 @@ namespace Object {
 		genSegment(gemini[14], gemini[15]);
 		genSegment(gemini[10], gemini[16]);
 		*/
-		
 
-//#define Actual
+
+		//#define Actual
 #ifdef Actual
 		NewLine();
 		AddPointToLine({ 0,0,0 });
@@ -3384,7 +3384,7 @@ namespace Object {
 		AddPointToLine({ 0,10,3 });
 #endif
 
-//#define TishaOld
+		//#define TishaOld
 #ifdef TishaOld
 
 
@@ -4218,7 +4218,7 @@ namespace Object {
 
 #endif
 
-//#define Tisha
+		//#define Tisha
 #ifdef Tisha
 		// СОЗВЕЗДИЕ БЛИЗНЕЦЫ
 		//
@@ -5732,7 +5732,7 @@ namespace Object {
 			}
 		}*/
 
-			
+
 		//------------end user space---------------
 		//-----------------------------------------
 
@@ -5905,7 +5905,7 @@ namespace Object {
 
 		return true;
 	}
-	
+
 
 	float CalculateLineLength(const starline& line)
 	{
@@ -5947,7 +5947,7 @@ namespace Object {
 			? static_cast<int>(ceilf(scaled))
 			: 1;
 	}
-	
+
 
 	cmd(Maze, int count, int skipper, pMode mode, int r, int g, int b)
 	{
@@ -6184,7 +6184,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(Transporter, int count, int skipper, pMode mode, int r, int g, int b)
@@ -6211,7 +6211,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(Islands, int count; int skipper; pMode mode; int r; int g; int b;)
@@ -6238,7 +6238,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	cmd(Waterfall, int count, int skipper, pMode mode, int r, int g, int b)
@@ -6265,7 +6265,7 @@ namespace Object {
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 
-		
+
 	}
 
 	void DoubleStar(int count, int skipper, pMode mode)
@@ -6275,7 +6275,7 @@ namespace Object {
 
 		psModeSet(mode);
 
-		vs::fish= {
+		vs::fish = {
 			.params = {
 				.model = XMMatrixTranspose(XMMatrixTranslation(0,0,0)),
 				.gX = gX,
@@ -6309,7 +6309,7 @@ namespace Object {
 
 		vs::tree.set();
 
-		Drawer::NullDrawer({1,(int)gX*(int)gY});
+		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 	}
 
 	void Libra_spheres(int count, int skipper, pMode mode)
@@ -6334,7 +6334,7 @@ namespace Object {
 		Drawer::NullDrawer({ 1, (int)gX * (int)gY });
 	}
 
-	void Pillars(int count,int skipper, pMode mode)
+	void Pillars(int count, int skipper, pMode mode)
 	{
 		int gX = sqrt(count / skipper);
 		int gY = sqrt(count / skipper);
@@ -6375,7 +6375,7 @@ namespace Object {
 
 		vs::space.set();
 
-		Drawer::NullDrawer({1,(int)gX*(int)gY});
+		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
 	}
 
 	void NeutronStar(int count, int skipper, pMode mode)
@@ -6427,7 +6427,7 @@ namespace Object {
 		vs::galaxy_2.set();
 
 		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
-		
+
 	}
 
 	cmd(Galaxy, int count, int skipper, pMode mode, int r, int g, int b)
@@ -6436,7 +6436,7 @@ namespace Object {
 		float r = in.r / 100.f;
 		float g = in.g / 100.f;
 		float b = in.b / 100.f;
-		float4 base_color = float4(r,g,b, 1);
+		float4 base_color = float4(r, g, b, 1);
 
 		int gX = sqrt(in.count / in.skipper);
 		int gY = sqrt(in.count / in.skipper);
@@ -6456,8 +6456,8 @@ namespace Object {
 
 		vs::galaxy.set();
 
-		Drawer::NullDrawer({1,(int)gX*(int)gY});
-		
+		Drawer::NullDrawer({ 1,(int)gX * (int)gY });
+
 	}
 
 	cmd(Libra, int quality)
@@ -6474,12 +6474,12 @@ namespace Object {
 
 		Tree(pillars_cnt, 1, pMode::point);
 		Libra_spheres(256 * 256, 1, pMode::point);
-		InsideNebula({pillars_cnt,1,pMode::point,100,252,400});
+		InsideNebula({ pillars_cnt,1,pMode::point,100,252,400 });
 		OuterSpace(outerSpace_cnt, 1, pMode::point);
-		Galaxy({galaxy_cnt,14,pMode::point,254,220,41});
+		Galaxy({ galaxy_cnt,14,pMode::point,254,220,41 });
 
 		//mid
-		RenderTarget::Set({texture::pBufMid,0});
+		RenderTarget::Set({ texture::pBufMid,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 		Galaxy({ galaxy_cnt, 4, pMode::glow ,254,220,41 });
 
@@ -6488,11 +6488,11 @@ namespace Object {
 		RenderTarget::Clear({ 0,0,0,0 });
 
 		Tree(pillars_cnt, 1394 / 2, pMode::glow);
-		InsideNebula({pillars_cnt,1394,pMode::glow,100,202,400});
+		InsideNebula({ pillars_cnt,1394,pMode::glow,100,202,400 });
 		Libra_spheres(256 * 256, 143, pMode::glow);
-			OuterSpace(outerSpace_cnt, 64, pMode::glow);
+		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Aquarius, int quality)
@@ -6508,12 +6508,12 @@ namespace Object {
 		RenderTarget::Clear({ 0,0,0,0 });
 
 		Blob({ pillars_cnt,1,pMode::point,100,252,500 });
-		Islands({ pillars_cnt/2,1,pMode::point,130,112,10 });
+		Islands({ pillars_cnt / 2,1,pMode::point,130,112,10 });
 		Waterfall({ pillars_cnt / 4,1,pMode::point,30,352,1100 });
 		OuterSpace(outerSpace_cnt, 1, pMode::point);
-//		Galaxy({ galaxy_cnt,14,pMode::point,254,220,41 });
+		//		Galaxy({ galaxy_cnt,14,pMode::point,254,220,41 });
 
-		//mid
+				//mid
 		RenderTarget::Set({ texture::pBufMid,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 		Blob({ pillars_cnt,194,pMode::glow,100,252,600 });
@@ -6525,7 +6525,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Crab, int quality)
@@ -6559,7 +6559,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(LeoBigStar, int quality)
@@ -6593,7 +6593,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Capri, int quality)
@@ -6627,7 +6627,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Taurus, int quality)
@@ -6661,7 +6661,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 
@@ -6685,7 +6685,7 @@ namespace Object {
 		starStencilTarget = 0;
 		AllStars({ 100000,1,pMode::point,1000,200,10,triMode::on });
 
-		vrg({ pillars_cnt/2,1,pMode::point,1390,925,111 });
+		vrg({ pillars_cnt / 2,1,pMode::point,1390,925,111 });
 		Maze({ 200000,1,pMode::point,1390,925,111 });
 
 		OuterSpace(outerSpace_cnt, 1, pMode::point);
@@ -6717,9 +6717,9 @@ namespace Object {
 
 		//------------------
 		//hi
-		
 
-		
+
+
 	}
 
 	cmd(Scorpio, int quality)
@@ -6734,8 +6734,8 @@ namespace Object {
 		RenderTarget::Set({ texture::pBuf,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 
-		
-		ScorpBall({ pillars_cnt/2,1,pMode::point,1390,925,111 });
+
+		ScorpBall({ pillars_cnt / 2,1,pMode::point,1390,925,111 });
 		Nebula2({ pillars_cnt,1,pMode::point,1390,925,111 });
 		//InsideNebula({ pillars_cnt , 1, pMode::point ,220,130,175 });
 		//Islands({ pillars_cnt / 2,1,pMode::point,130,112,10 });
@@ -6746,7 +6746,7 @@ namespace Object {
 				//mid
 		RenderTarget::Set({ texture::pBufMid,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
-		
+
 		//ScorpBall({ pillars_cnt,1,pMode::point,1390,925,111 });
 		//ScorpBall({ pillars_cnt,94,pMode::glow,1,10,5 });
 		Nebula2({ pillars_cnt,94,pMode::glow,20,30,75 });
@@ -6759,7 +6759,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Virgo, int quality)
@@ -6789,7 +6789,7 @@ namespace Object {
 
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Aries, int quality)
@@ -6824,7 +6824,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Twins, int quality)
@@ -6859,7 +6859,7 @@ namespace Object {
 		//Blob({ pillars_cnt,1394,pMode::glow,100,252,600 });
 		OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Fish, int quality)
@@ -6890,18 +6890,18 @@ namespace Object {
 		RenderTarget::Clear({ 0,0,0,0 });
 
 		DoubleTwo({ galaxy_cnt, 2, pMode::glow,20,40,160 });
-		
-		//InsideNebula({pillars_cnt / 2, 1394, pMode::glow, 100, 200, 600});
-			OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+		//InsideNebula({pillars_cnt / 2, 1394, pMode::glow, 100, 200, 600});
+		OuterSpace(outerSpace_cnt, 64, pMode::glow);
+
+
 	}
 
 	cmd(Zenith, int quality)
 	{
 		reflect;
 
-		int pillars_cnt = 3725470/2 / in.quality;
+		int pillars_cnt = 3725470 / 2 / in.quality;
 		int outerSpace_cnt = 6853 / in.quality;
 		int galaxy_cnt = 182361 / in.quality;
 
@@ -6921,18 +6921,18 @@ namespace Object {
 		RenderTarget::Set({ texture::pBufLow,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 
-		PillarsHand(pillars_cnt, 1394/2, pMode::glow);
-		InsideNebula({ pillars_cnt, 1394, pMode::glow ,100,200,600});
-	//	OuterSpace(outerSpace_cnt, 64, pMode::glow);
+		PillarsHand(pillars_cnt, 1394 / 2, pMode::glow);
+		InsideNebula({ pillars_cnt, 1394, pMode::glow ,100,200,600 });
+		//	OuterSpace(outerSpace_cnt, 64, pMode::glow);
 
-		
+
 	}
 
 	cmd(Saggitarius, int quality)
 	{
 		reflect;
 
-		int pillars_cnt = 3725470/in.quality;
+		int pillars_cnt = 3725470 / in.quality;
 		int outerSpace_cnt = 6853 / in.quality;
 		int neutronStar_cnt = 279620 / in.quality;
 		int galaxy_cnt = 182361 / in.quality;
@@ -6941,29 +6941,29 @@ namespace Object {
 		RenderTarget::Set({ texture::pBuf,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 
-			Pillars(pillars_cnt,1,pMode::point);
-			OuterSpace(outerSpace_cnt, 1, pMode::point);
-			NeutronStar(neutronStar_cnt, 1, pMode::point);
-			
-			Galaxy({ galaxy_cnt, 14, pMode::point ,100,200,300 });
+		Pillars(pillars_cnt, 1, pMode::point);
+		OuterSpace(outerSpace_cnt, 1, pMode::point);
+		NeutronStar(neutronStar_cnt, 1, pMode::point);
+
+		Galaxy({ galaxy_cnt, 14, pMode::point ,100,200,300 });
 
 		//mid
-			RenderTarget::Set({ texture::pBufMid,0 });
-			RenderTarget::Clear({ 0,0,0,0 });
+		RenderTarget::Set({ texture::pBufMid,0 });
+		RenderTarget::Clear({ 0,0,0,0 });
 
 
-			Galaxy({ galaxy_cnt, 4, pMode::glow ,100,200,300 });
+		Galaxy({ galaxy_cnt, 4, pMode::glow ,100,200,300 });
 
 		//low
 		RenderTarget::Set({ texture::pBufLow,0 });
 		RenderTarget::Clear({ 0,0,0,0 });
 
-			Pillars(pillars_cnt, 10394, pMode::glow);
-			OuterSpace(outerSpace_cnt, 64, pMode::glow);
-			//NeutronStar(1024 * 1024, 1, pMode::glow);
-			//Galaxy(182361, 4, pMode::glow);
+		Pillars(pillars_cnt, 10394, pMode::glow);
+		OuterSpace(outerSpace_cnt, 64, pMode::glow);
+		//NeutronStar(1024 * 1024, 1, pMode::glow);
+		//Galaxy(182361, 4, pMode::glow);
 
-		
+
 	}
 
 	cmd(CalcNormals, texture srcGeomerty, texture targetNrml)
@@ -6992,7 +6992,7 @@ namespace Object {
 		Drawer::NullDrawer({ 1, 1 });
 		RenderTarget::GenerateMips({});
 
-		
+
 
 	}
 
@@ -7001,7 +7001,7 @@ namespace Object {
 		reflect;
 
 		BlendMode::Set({ blendmode::off, blendop::add });
-		Culling::Set({cullmode::off});
+		Culling::Set({ cullmode::off });
 		RenderTarget::Set({ in.targetGeo,0 });
 		DepthBuf::Mode({ depthmode::off });
 
@@ -7014,7 +7014,7 @@ namespace Object {
 		//normals
 		CalcNormals({ in.targetGeo, in.targetNrml });
 
-		
+
 	}
 
 }
@@ -7056,7 +7056,7 @@ namespace Object
 				{}
 				});
 		}
-		
+
 		// Pollux Line (Right Branch)
 		source[0].connections = { 1 };
 		source[1].connections = { 2 };
@@ -7144,199 +7144,399 @@ namespace Object
 		return true;
 	}
 	*/
-/*
-inline bool BuildGeminiLocation()
-{
-	using namespace StarGeneration;
+	/*
+	inline bool BuildGeminiLocation()
+	{
+		using namespace StarGeneration;
 
-	// ===== ПАРАМЕТРЫ =====
-	const float K = 0.8f;   // масштаб: пиксели картинки -> мир
-	const float HEIGHT = 12.0f;  // разброс по высоте
-	const unsigned SEED = 1234;
-	// =====================
+		// ===== ПАРАМЕТРЫ =====
+		const float K = 0.8f;   // масштаб: пиксели картинки -> мир
+		const float HEIGHT = 12.0f;  // разброс по высоте
+		const unsigned SEED = 1234;
+		// =====================
 
-	struct PX { float x, y; };
-	static const PX px[17] = {
-		{ 178,258 },{ 294,101 },{ 761,783 },{ 926,556 },{ 730,434 },{ 1009,563 },
-		{ 668,962 },{ 356,530 },{ 147,387 },{ 353,769 },{ 667,54 },{ 340,270 },
-		{ 515,614 },{ 237,305 },{ 862,657 },{ 1130,531 },{ 491,195 }
-	}; // звёзды 1..17
+		struct PX { float x, y; };
+		static const PX px[17] = {
+			{ 178,258 },{ 294,101 },{ 761,783 },{ 926,556 },{ 730,434 },{ 1009,563 },
+			{ 668,962 },{ 356,530 },{ 147,387 },{ 353,769 },{ 667,54 },{ 340,270 },
+			{ 515,614 },{ 237,305 },{ 862,657 },{ 1130,531 },{ 491,195 }
+		}; // звёзды 1..17
 
-	static const int edges[][2] = {
-		{ 2,17 },{ 11,17 },{ 12,17 },{ 17,5 },
-		{ 1,14 },{ 14,12 },{ 9,14 },{ 14,8 },
-		{ 8,13 },{ 13,3 },{ 8,10 },{ 10,7 },
-		{ 5,4 },{ 4,6 },{ 6,16 },{ 5,15 }
+		static const int edges[][2] = {
+			{ 2,17 },{ 11,17 },{ 12,17 },{ 17,5 },
+			{ 1,14 },{ 14,12 },{ 9,14 },{ 14,8 },
+			{ 8,13 },{ 13,3 },{ 8,10 },{ 10,7 },
+			{ 5,4 },{ 4,6 },{ 6,16 },{ 5,15 }
+		};
+
+		std::vector<Star> source(17);
+		for (int i = 0; i < 17; i++)
+			source[i].position = { (px[i].x - 640.f) * K, 0.f, (640.f - px[i].y) * K };
+
+		for (auto& e : edges)
+			source[e[0] - 1].connections.push_back(e[1] - 1);
+
+		std::vector<Star> stars;
+		if (!ScatterHeights(source, HEIGHT, SEED, stars))
+			return false;
+
+		LineGeneration::Settings s;
+		s.segmentCount = 2;
+		s.gapCount = 1;      // один разрыв на связь
+		s.gapLength = 4.0f;
+		s.minSegmentLength = 4.0f;
+		s.maxSegmentLength = 60.0f;
+		s.overlap = 0.0f;
+		s.endBend = 0.04f;
+		s.samplesPerSegment = 17;
+		s.seed = SEED;
+
+		std::vector<LineGeneration::Connection> connections;
+		if (!LineGeneration::GenerateConnections(stars, s, connections))
+			return false;
+
+		starLineList.lineCount = 0;
+		if (!AppendConnections(connections)) { starLineList.lineCount = 0; return false; }
+		if (!AppendStars(stars, 7.0f)) { starLineList.lineCount = 0; return false; }
+		return true;
+	}
+	*/
+
+	inline int firstStarLine = 0;
+	inline const int START_STAR = 2;   // звезда #Start_star+1 с картинки для первого спавна выбирается
+	//inline const int Queen_STAR = 14;
+
+	inline float4 GetStarPos(int starIndex)
+	{
+		float4 p = starLineList.line[firstStarLine + starIndex].basePoint[0];
+		p.w = 0;   // в w лежит радиус звезды, для позиции он не нужен
+		return p;
+	}
+	inline void SetStarColor(int starIndex, float4 color)
+	{
+		starLineList.line[firstStarLine + starIndex].baseColor = color;
+	}
+	// Точка на пути между двумя звёздами (индексы 0-based).
+	// t = 0 у звезды a, t = 1 у звезды b.
+	inline float4 GetPathPointBetweenStars(int a, int b, float t = 0.5f, int* outLine = nullptr)
+	{
+		float4 pa = GetStarPos(a);
+		float4 pb = GetStarPos(b);
+
+		// ориентир: точка на прямой между звёздами
+		float4 target = lerp3(pa, pb, t);
+
+		float best = 1e30f;
+		float4 bestPoint = target;
+		int bestLine = -1;
+
+		// firstStarLine: все линии до него это пути, дальше идут звёзды
+		for (int i = 0; i < firstStarLine; i++)
+		{
+			const starline& line = starLineList.line[i];
+			for (int j = 0; j < line.basePointCount; j++)
+			{
+				float d = distance(line.basePoint[j], target);
+				if (d < best)
+				{
+					best = d;
+					bestPoint = line.basePoint[j];
+					bestLine = i;
+				}
+			}
+		}
+
+		if (outLine) *outLine = bestLine;
+		bestPoint.w = 0;
+		return bestPoint;
+	}
+
+	struct GeminiProgression
+	{
+		float4 starPositions[17]{};
+		float4 bossCenter{};
+		float bossRingRadius = 22.0f;
+		int gateLineIndices[3] = { -1, -1, -1 }; // Индексы красных сфер-ворот
+		bool seg2Unlocked = false;
+		bool seg3Unlocked = false;
+		bool seg4Unlocked = false;
 	};
 
-	std::vector<Star> source(17);
-	for (int i = 0; i < 17; i++)
-		source[i].position = { (px[i].x - 640.f) * K, 0.f, (640.f - px[i].y) * K };
+	inline GeminiProgression geminiState;
 
-	for (auto& e : edges)
-		source[e[0] - 1].connections.push_back(e[1] - 1);
-
-	std::vector<Star> stars;
-	if (!ScatterHeights(source, HEIGHT, SEED, stars))
-		return false;
-
-	LineGeneration::Settings s;
-	s.segmentCount = 2;
-	s.gapCount = 1;      // один разрыв на связь
-	s.gapLength = 4.0f;
-	s.minSegmentLength = 4.0f;
-	s.maxSegmentLength = 60.0f;
-	s.overlap = 0.0f;
-	s.endBend = 0.04f;
-	s.samplesPerSegment = 17;
-	s.seed = SEED;
-
-	std::vector<LineGeneration::Connection> connections;
-	if (!LineGeneration::GenerateConnections(stars, s, connections))
-		return false;
-
-	starLineList.lineCount = 0;
-	if (!AppendConnections(connections)) { starLineList.lineCount = 0; return false; }
-	if (!AppendStars(stars, 7.0f)) { starLineList.lineCount = 0; return false; }
-	return true;
-}
-*/
-
-inline int firstStarLine = 0;
-inline const int START_STAR = 2;   // звезда #Start_star+1 с картинки для первого спавна выбирается
-//inline const int Queen_STAR = 14;
-
-inline float4 GetStarPos(int starIndex)
-{
-	float4 p = starLineList.line[firstStarLine + starIndex].basePoint[0];
-	p.w = 0;   // в w лежит радиус звезды, для позиции он не нужен
-	return p;
-}
-inline void SetStarColor(int starIndex, float4 color)
-{
-	starLineList.line[firstStarLine + starIndex].baseColor = color;
-}
-// Точка на пути между двумя звёздами (индексы 0-based).
-// t = 0 у звезды a, t = 1 у звезды b.
-inline float4 GetPathPointBetweenStars(int a, int b, float t = 0.5f, int* outLine = nullptr)
-{
-	float4 pa = GetStarPos(a);
-	float4 pb = GetStarPos(b);
-
-	// ориентир: точка на прямой между звёздами
-	float4 target = lerp3(pa, pb, t);
-
-	float best = 1e30f;
-	float4 bestPoint = target;
-	int bestLine = -1;
-
-	// firstStarLine: все линии до него это пути, дальше идут звёзды
-	for (int i = 0; i < firstStarLine; i++)
+	inline void AddBridgeLine(float4 a, float4 b, float4 color)
 	{
-		const starline& line = starLineList.line[i];
-		for (int j = 0; j < line.basePointCount; j++)
+		LineGeneration::Settings bridgeSettings;
+		bridgeSettings.segmentCount = 1;
+		bridgeSettings.gapCount = 0;
+		bridgeSettings.samplesPerSegment = 17;
+		bridgeSettings.endBend = 0.02f;
+		AppendLineSegments(a, b, bridgeSettings, color);
+
+		const int idx = starLineList.lineCount - 1;
+		if (idx >= 0)
 		{
-			float d = distance(line.basePoint[j], target);
-			if (d < best)
-			{
-				best = d;
-				bestPoint = line.basePoint[j];
-				bestLine = i;
-			}
+			smoothStarline(starLineList.line[idx]);
+			BuildLineAABB(starLineList.line[idx]);
 		}
 	}
 
-	if (outLine) *outLine = bestLine;
-	bestPoint.w = 0;
-	return bestPoint;
-}
+	inline void AddBossRing(float4 center, float radius, int segments = 40)
+	{
+		if (starLineList.lineCount >= static_cast<int>(std::size(starLineList.line)))
+			return;
 
-inline bool BuildGeminiLocation()
-{
-	using namespace StarGeneration;
+		auto& line = starLineList.line[starLineList.lineCount++];
+		line.baseColor = float4{ 0.75f, 0.25f, 1.0f, 1.0f };
+		line.basePointCount = line.pointCount = segments + 1;
+		for (int i = 0; i <= segments; ++i)
+		{
+			const float angle = (6.28318531f * static_cast<float>(i)) / static_cast<float>(segments);
+			const float4 pt = center + float4{ cosf(angle) * radius, 0.0f, sinf(angle) * radius, 0.0f };
+			line.basePoint[i] = line.point[i] = pt;
+			line.upVector[i] = float4{ 0.0f, 1.0f, 0.0f, 0.0f };
+		}
+		BuildLineAABB(line);
+	}
 
-	// ===== ПАРАМЕТРЫ =====
-	const float K = 0.8f;    // масштаб: единицы картинки -> мир
-	const float HEIGHT = 12.0f;   // разброс по высоте (Y)
-	const unsigned SEED = 1234;
-	// =====================
+	inline void UnlockSegment2()
+	{
+		if (geminiState.seg2Unlocked) return;
+		geminiState.seg2Unlocked = true;
+		if (geminiState.gateLineIndices[0] >= 0)
+			starLineList.line[geminiState.gateLineIndices[0]].point[0].w = 0.0f;
+		AddBridgeLine(geminiState.starPositions[13], geminiState.starPositions[11], float4{ 0.4f, 0.9f, 1.0f, 1.0f });
+		Log("Gemini: Segment 2 (Combat) unlocked!\n");
+	}
 
-	// Центрированные координаты (x, z). Центр созвездия = (0, 0).
-	struct P2 { float x, z; };
-	static const P2 pos[17] = {
-		{ -460.5f,  250.f },  // 1
-		{ -344.5f,  407.f },  // 2
-		{ 122.5f, -275.f },  // 3  (СТАРТ)
-		{ 287.5f,  -48.f },  // 4
-		{ 91.5f,   74.f },  // 5
-		{ 370.5f,  -55.f },  // 6
-		{ 29.5f, -454.f },  // 7
-		{ -282.5f,  -22.f },  // 8
-		{ -491.5f,  121.f },  // 9
-		{ -285.5f, -261.f },  // 10
-		{ 28.5f,  454.f },  // 11
-		{ -298.5f,  238.f },  // 12
-		{ -123.5f, -106.f },  // 13
-		{ -401.5f,  203.f },  // 14
-		{ 223.5f, -149.f },  // 15
-		{ 491.5f,  -23.f },  // 16
-		{ -147.5f,  313.f }   // 17
-	};
+	inline void UnlockSegment3()
+	{
+		if (geminiState.seg3Unlocked) return;
+		geminiState.seg3Unlocked = true;
+		if (geminiState.gateLineIndices[1] >= 0)
+			starLineList.line[geminiState.gateLineIndices[1]].point[0].w = 0.0f;
+		AddBridgeLine(geminiState.starPositions[4], geminiState.starPositions[3], float4{ 0.4f, 1.0f, 0.6f, 1.0f });
+		Log("Gemini: Segment 3 (Dialogue) unlocked!\n");
+	}
 
-	static const int edges[][2] = {
-		{ 2,17 },{ 11,17 },{ 12,17 },{ 17,5 },
-		{ 1,14 },{ 14,12 },{ 9,14 },{ 14,8 },
-		{ 8,13 },{ 13,3 },{ 8,10 },{ 10,7 },
-		{ 5,4 },{ 4,6 },{ 6,16 },{ 5,15 },{ 3,15 }
-	};
+	inline void UnlockSegment4()
+	{
+		if (geminiState.seg4Unlocked) return;
+		geminiState.seg4Unlocked = true;
+		if (geminiState.gateLineIndices[2] >= 0)
+			starLineList.line[geminiState.gateLineIndices[2]].point[0].w = 0.0f;
+		float4 dir = normalize(geminiState.bossCenter - geminiState.starPositions[5]);
+		float4 ringEntry = geminiState.bossCenter - dir * geminiState.bossRingRadius;
+		ringEntry.y = geminiState.bossCenter.y;
+		AddBridgeLine(geminiState.starPositions[5], ringEntry, float4{ 0.8f, 0.3f, 1.0f, 1.0f });
+		Log("Gemini: Segment 4 (Boss Ring) unlocked!\n");
+	}
 
-	std::vector<Star> source(17);
-	for (int i = 0; i < 17; i++)
-		source[i].position = { pos[i].x * K, 0.f, pos[i].z * K };
+	inline bool BuildGeminiLocation()
+	{
+		using namespace StarGeneration;
 
-	for (auto& e : edges)
-		source[e[0] - 1].connections.push_back(e[1] - 1);
+		const float K = 0.8f;
+		const float HEIGHT = 12.0f;
+		const unsigned SEED = 1234;
 
-	std::vector<Star> stars;
-	if (!ScatterHeights(source, HEIGHT, SEED, stars))
-		return false;
+		struct P2 { float x, z; };
+		static const P2 pos[17] = {
+			{ -460.5f,  250.f },  // 1  (idx 0)
+			{ -344.5f,  407.f },  // 2  (idx 1)
+			{  122.5f, -275.f },  // 3  (idx 2) — СТАРТ
+			{  287.5f,  -48.f },  // 4  (idx 3) — Сегмент 3
+			{   91.5f,   74.f },  // 5  (idx 4) — Конец Сегмента 2 / Ворота 2->3
+			{  370.5f,  -55.f },  // 6  (idx 5) — Куб диалога / Ворота 3->4
+			{   29.5f, -454.f },  // 7  (idx 6) — Тупик 1
+			{ -282.5f,  -22.f },  // 8  (idx 7) — Развилка Сегмента 1
+			{ -491.5f,  121.f },  // 9  (idx 8) — Тупик 2
+			{ -285.5f, -261.f },  // 10 (idx 9) — Тупик 1
+			{   28.5f,  454.f },  // 11 (idx 10)
+			{ -298.5f,  238.f },  // 12 (idx 11) — Начало Сегмента 2
+			{ -123.5f, -106.f },  // 13 (idx 12) — Сегмент 1
+			{ -401.5f,  203.f },  // 14 (idx 13) — Конец Сегмента 1 / Ворота 1->2
+			{  223.5f, -149.f },  // 15 (idx 14)
+			{  491.5f,  -23.f },  // 16 (idx 15) — Центр кольца босса
+			{ -147.5f,  313.f }   // 17 (idx 16) — Сегмент 2
+		};
 
-	LineGeneration::Settings s;
-	s.segmentCount = 2;
-	s.gapCount = 1;       // один разрыв на связь
-	s.gapLength = 6.0f;
-	s.minSegmentLength = 4.0f;
-	s.maxSegmentLength = 200.0f;  // с запасом под самые длинные связи
-	s.overlap = 0.8f;
-	s.endBend = 0.04f;
-	s.samplesPerSegment = 17;
-	s.seed = SEED;
+		std::vector<Star> source(17);
+		for (int i = 0; i < 17; i++)
+			source[i].position = { pos[i].x * K, 0.f, pos[i].z * K };
 
-	std::vector<LineGeneration::Connection> connections;
-	if (!LineGeneration::GenerateConnections(stars, s, connections))
-		return false;
+		std::vector<Star> stars;
+		if (!ScatterHeights(source, HEIGHT, SEED, stars))
+			return false;
 
-	starLineList.lineCount = 0;
-	if (!AppendConnections(connections)) { starLineList.lineCount = 0; return false; }
+		geminiState = GeminiProgression{};
+		for (int i = 0; i < 17; i++)
+			geminiState.starPositions[i] = float4{ stars[i].position.x, stars[i].position.y, stars[i].position.z, 0.0f };
 
-	firstStarLine = starLineList.lineCount;
-	if (!AppendStars(stars, 7.0f)) { starLineList.lineCount = 0; return false; }
-	SetStarColor(14, float4{ 0.6f, 0.1f, 1.0f, 1.0f });   // звезда №15, фиолетовая
+		geminiState.bossCenter = geminiState.starPositions[15]; // Звезда №16
+		stars[15].position.y -= 22.0f; //чтобы звезда не перекрывала босса и жуков
 
-	return true;
+		// Настройки для Сегмента 1: линии с разрывами для прыжков
+		LineGeneration::Settings parkourSettings;
+		parkourSettings.segmentCount = 2;
+		parkourSettings.gapCount = 1;
+		parkourSettings.gapLength = 5.5f;
+		parkourSettings.minSegmentLength = 4.0f;
+		parkourSettings.maxSegmentLength = 200.0f;
+		parkourSettings.overlap = 0.5f;
+		parkourSettings.endBend = 0.04f;
+		parkourSettings.samplesPerSegment = 17;
+		parkourSettings.seed = SEED;
 
-}
+		// Настройки для Сегментов 2 и 3: сплошные линии без разрывов для боя и диалога
+		LineGeneration::Settings solidSettings = parkourSettings;
+		solidSettings.segmentCount = 1;
+		solidSettings.gapCount = 0;
+
+		starLineList.lineCount = 0;
+
+		// 1. СЕГМЕНТ 1: Старт (3) -> 13 -> 8 -> 14 + тупики (8->10->7 и 14->9)
+		const int seg1Edges[][2] = { {3,13}, {13,8}, {8,14}, {8,10}, {10,7}, {14,9} };
+		for (auto& e : seg1Edges)
+		{
+			parkourSettings.seed++;
+			if (!AppendLineSegments(geminiState.starPositions[e[0] - 1], geminiState.starPositions[e[1] - 1], parkourSettings, float4{ 1.0f, 1.0f, 1.0f, 1.0f }))
+				return false;
+		}
+
+		// 2. СЕГМЕНТ 2: Боевая арена (12 -> 17 -> 5)
+		const int seg2Edges[][2] = { {12,17}, {17,5} };
+		for (auto& e : seg2Edges)
+		{
+			solidSettings.seed++;
+			if (!AppendLineSegments(geminiState.starPositions[e[0] - 1], geminiState.starPositions[e[1] - 1], solidSettings, float4{ 1.0f, 0.85f, 0.7f, 1.0f }))
+				return false;
+		}
+
+		// 3. СЕГМЕНТ 3: Путь к кубу диалога (4 -> 6)
+		solidSettings.seed++;
+		if (!AppendLineSegments(geminiState.starPositions[3], geminiState.starPositions[5], solidSettings, float4{ 0.7f, 1.0f, 0.85f, 1.0f }))
+			return false;
+
+		// 4. СЕГМЕНТ 4: Кольцо босса вокруг звезды №16 (индекс 15)
+		AddBossRing(geminiState.bossCenter, geminiState.bossRingRadius, 40);
+
+		// Звёзды (рендерятся как светящиеся сферы на узлах созвездия)
+		firstStarLine = starLineList.lineCount;
+		if (!AppendStars(stars, 7.0f)) { starLineList.lineCount = 0; return false; }
+
+		SetStarColor(2, float4{ 0.2f, 1.0f, 0.5f, 1.0f });   // Звезда №3: Старт (зелёная)
+		SetStarColor(13, float4{ 0.2f, 0.8f, 1.0f, 1.0f });  // Звезда №14: Ворота 1->2 (голубая)
+		SetStarColor(4, float4{ 1.0f, 0.6f, 0.2f, 1.0f });   // Звезда №5: Ворота 2->3 (оранжевая)
+		SetStarColor(5, float4{ 0.3f, 1.0f, 0.8f, 1.0f });   // Звезда №6: Диалог / Ворота 3->4 (бирюзовая)
+		SetStarColor(15, float4{ 0.7f, 0.1f, 1.0f, 1.0f });  // Звезда №16: Центр босса (фиолетовая)
+
+		const int gateStars[3] = { 13, 4, 5 }; // Звёзды №14, №5, №6
+		for (int g = 0; g < 3; ++g)
+		{
+			if (starLineList.lineCount < static_cast<int>(std::size(starLineList.line)))
+			{
+				const int idx = starLineList.lineCount++;
+				geminiState.gateLineIndices[g] = idx;
+				float4 p = geminiState.starPositions[gateStars[g]];
+				p.w = 10.5f; // Радиус больше самой звезды (7.0f), чтобы красный барьер был чётко виден
+				starLineList.line[idx].baseColor = float4{ 1.8f, 0.05f, 0.05f, 1.0f };
+				starLineList.line[idx].basePoint[0] = starLineList.line[idx].point[0] = p;
+				starLineList.line[idx].basePointCount = starLineList.line[idx].pointCount = 1;
+				BuildLineAABB(starLineList.line[idx]);
+			}
+		}
+
+		return true;
+	}
+
+
+	/*
+	inline bool BuildGeminiLocation()
+	{
+		using namespace StarGeneration;
+
+		// ===== ПАРАМЕТРЫ =====
+		const float K = 0.8f;    // масштаб: единицы картинки -> мир
+		const float HEIGHT = 12.0f;   // разброс по высоте (Y)
+		const unsigned SEED = 1234;
+		// =====================
+
+		// Центрированные координаты (x, z). Центр созвездия = (0, 0).
+		struct P2 { float x, z; };
+		static const P2 pos[17] = {
+			{ -460.5f,  250.f },  // 1
+			{ -344.5f,  407.f },  // 2
+			{ 122.5f, -275.f },  // 3  (СТАРТ)
+			{ 287.5f,  -48.f },  // 4
+			{ 91.5f,   74.f },  // 5
+			{ 370.5f,  -55.f },  // 6
+			{ 29.5f, -454.f },  // 7
+			{ -282.5f,  -22.f },  // 8
+			{ -491.5f,  121.f },  // 9
+			{ -285.5f, -261.f },  // 10
+			{ 28.5f,  454.f },  // 11
+			{ -298.5f,  238.f },  // 12
+			{ -123.5f, -106.f },  // 13
+			{ -401.5f,  203.f },  // 14
+			{ 223.5f, -149.f },  // 15
+			{ 491.5f,  -23.f },  // 16
+			{ -147.5f,  313.f }   // 17
+		};
+
+		static const int edges[][2] = {
+			{ 2,17 },{ 11,17 },{ 12,17 },{ 17,5 },
+			{ 1,14 },{ 14,12 },{ 9,14 },{ 14,8 },
+			{ 8,13 },{ 13,3 },{ 8,10 },{ 10,7 },
+			{ 5,4 },{ 4,6 },{ 6,16 },{ 5,15 },{ 3,15 }
+		};
+
+		std::vector<Star> source(17);
+		for (int i = 0; i < 17; i++)
+			source[i].position = { pos[i].x * K, 0.f, pos[i].z * K };
+
+		for (auto& e : edges)
+			source[e[0] - 1].connections.push_back(e[1] - 1);
+
+		std::vector<Star> stars;
+		if (!ScatterHeights(source, HEIGHT, SEED, stars))
+			return false;
+
+		LineGeneration::Settings s;
+		s.segmentCount = 2;
+		s.gapCount = 1;       // один разрыв на связь
+		s.gapLength = 6.0f;
+		s.minSegmentLength = 4.0f;
+		s.maxSegmentLength = 200.0f;  // с запасом под самые длинные связи
+		s.overlap = 0.8f;
+		s.endBend = 0.04f;
+		s.samplesPerSegment = 17;
+		s.seed = SEED;
+
+		std::vector<LineGeneration::Connection> connections;
+		if (!LineGeneration::GenerateConnections(stars, s, connections))
+			return false;
+
+		starLineList.lineCount = 0;
+		if (!AppendConnections(connections)) { starLineList.lineCount = 0; return false; }
+
+		firstStarLine = starLineList.lineCount;
+		if (!AppendStars(stars, 7.0f)) { starLineList.lineCount = 0; return false; }
+		SetStarColor(14, float4{ 0.6f, 0.1f, 1.0f, 1.0f });   // звезда №15, фиолетовая
+
+		return true;
+
+	}
+	*/
 
 	void GenerateLocation()
 	{
 		static bool ready = false;
 		static bool attempted = false;
 
-		// Генерируем мир только один раз
 		if (!attempted)
 		{
 			attempted = true;
-
 			ready = BuildGeminiLocation();
 
 			if (!ready)
@@ -7345,31 +7545,17 @@ inline bool BuildGeminiLocation()
 				return;
 			}
 
+			for (int j = 0; j < starLineList.lineCount; j++)
+			{
+				smoothStarline(starLineList.line[j]);
+				BuildLineAABB(starLineList.line[j]);
+			}
+
 			Log("GenerateLocation: Gemini world generated\n");
 		}
-
-		if (!ready)
-			return;
-
-		// Покадровая обработка линий
-		double tSec = timer::GetCounter() * 0.001;
-
-		double lineDistortion = 0;
-			//0.5 + 0.1 * sin(tSec * 0.25);
-			//2.0 + 0.45 * sin(tSec * 0.25);
-
-		for (int j = 0; j < starLineList.lineCount; j++)
-		{
-			smoothStarline(starLineList.line[j]);
-
-			PostProcessLine(
-				starLineList.line[j],
-				lineDistortion
-			);
-
-			BuildLineAABB(starLineList.line[j]);
-		}
 	}
+
+
 
 	void initPatches(float pathTime)
 	{
