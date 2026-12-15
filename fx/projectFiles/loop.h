@@ -56,12 +56,15 @@ struct inputController_ {
 		bool isInitialized = false;
 		float skeletonYaw = 0.0f;
 
-		void releaseCursor()
+		void releaseCursor(bool forceShow = false)
 		{
 			if (isInitialized)
 			{
 				isInitialized = false;
-				while (ShowCursor(TRUE) < 0); // √арантированно показываем системный курсор
+				if (forceShow)
+				{
+					ShowCursor(TRUE);
+				}
 			}
 		}
 
@@ -78,7 +81,6 @@ struct inputController_ {
 			{
 				if (!isInitialized)
 				{
-					while (ShowCursor(FALSE) >= 0); // ѕр€чем системный курсор при захвате камеры
 					SetCursorPos(centerX, centerY);
 					isInitialized = true;
 				}
@@ -4182,7 +4184,7 @@ namespace Loop
 			}
 			else
 			{
-				inputController.mouse.releaseCursor();
+				inputController.mouse.releaseCursor(true);
 			}
 
 			hero.Respawn();
@@ -4289,6 +4291,7 @@ namespace Loop
 		}
 		else
 		{
+			inputController.mouse.releaseCursor(false);
 			inputController.jumpKeyIsDown = false;
 			inputController.jumpReleased = false;
 			hero.isCharging = false;
