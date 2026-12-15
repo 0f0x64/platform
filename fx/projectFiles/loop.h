@@ -519,9 +519,11 @@ struct hero_ : AliveCreation {
 		float missDistanceSq;
 		float alignment;
 		float forwardDistance;
+		bool continuesJump = false;
 
 		bool IsBetterThan(const RailTargetScore& other) const
 		{
+			if (continuesJump != other.continuesJump) return continuesJump;
 			if (missDistanceSq < other.missDistanceSq - RailTargetScoreTolerance) return true;
 			if (fabsf(missDistanceSq - other.missDistanceSq) >= RailTargetScoreTolerance) return false;
 			if (alignment > other.alignment + RailTargetScoreTolerance) return true;
@@ -696,6 +698,9 @@ struct hero_ : AliveCreation {
 		if (HasCloserRailProjection(jumpSourceLine, nextPos, endDistanceSq, 0.00001f)) return false;
 		float jumpTime = clamp(-startProjection / (endProjection - startProjection), 0.0f, 1.0f) * deltaTime;
 		pos += velocity * jumpTime;
+		// A jump follows the takeoff direction, even when the rail curls below it.
+		if (Object::starLineList.line[jumpSourceLine].HasBendAt(speed > 0.0f))
+			tangent = jumpAlongVelocity / speed;
 		BeginRailEndFlight(tangent);
 		railEndStepConsumed = jumpTime;
 		return true;
@@ -744,10 +749,19 @@ struct hero_ : AliveCreation {
 		RailTargetScore bestScore = { radius * radius, -1.0f, 1e30f };
 		int bestLine = -1;
 		float endMargin = GetRailContactRadius();
+		// Generated segments are consecutive. Prefer the matching side of the gap
+		// only if it passes the usual capture tests for a jump.
+		const bool forwardJump = speed > 0.0f;
+		int continuation = -1;
+		if (jumpSourceLine >= 0 && jumpSourceLine < Object::starLineList.lineCount &&
+			Object::starLineList.line[jumpSourceLine].HasBendAt(forwardJump))
+			continuation = jumpSourceLine + (forwardJump ? 1 : -1);
 
 		for (int i = 0; i < Object::starLineList.lineCount; ++i)
 		{
 			const auto& line = Object::starLineList.line[i];
+			// A tight curl can launch parallel to the rail we just left.
+			if (i == lastLineIndex && line.HasBendAt(speed > 0.0f)) continue;
 			float lineLength = 0.0f;
 			for (int j = 0; j + 1 < line.pointCount; ++j)
 				lineLength += XMVectorGetX(XMVector3Length(F2V(line.point[j + 1]) - F2V(line.point[j])));
@@ -794,7 +808,7 @@ struct hero_ : AliveCreation {
 				bool crossesFlight = alignmentAbs < RailCaptureMinAlignment;
 				bool missesContact = missSq > endMargin * endMargin;
 				if (crossesFlight && missesContact) continue;
-				RailTargetScore score = { missSq, alignmentAbs, forward };
+				RailTargetScore score = { missSq, alignmentAbs, forward, i == continuation && line.HasBendAt(!forwardJump) };
 				if (bestLine < 0 || score.IsBetterThan(bestScore))
 				{
 					bestLine = i;
@@ -1712,8 +1726,8 @@ struct hero_ : AliveCreation {
 			mesh.playStates[3].weight = 1 - weight;
 
 			float animSpeed = pow(absSpeed / 12.0f, 0.25f);
-			mesh.playStates[13].speed = animSpeed * 0.5f;
-			mesh.playStates[3].speed = animSpeed;
+			mesh.playStates[13].speed = animSpeed * 1.5f;
+			mesh.playStates[3].speed = animSpeed * 0.5f;
 
 			mesh.PlayAnimation(3);
 			mesh.PlayAnimation(13);
@@ -1931,7 +1945,7 @@ struct hero_ : AliveCreation {
 		const int endIndex = forward ? source.pointCount - 1 : 0;
 		const XMVECTOR sourceEnd = F2V(source.point[endIndex]);
 		const float contact = GetRailContactRadius();
-		const bool leavingEnd = fabsf(alongSource) >= aimThreshold &&
+		const bool leavingEnd = !source.HasBendAt(forward) && fabsf(alongSource) >= aimThreshold &&
 			current == (forward ? endIndex - 1 : 0) &&
 			XMVectorGetX(XMVector3LengthSq(sourceEnd - origin)) <= contact * contact;
 		if (!leavingEnd && fabsf(alongSource) >= 0.99f) return false;

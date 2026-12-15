@@ -2802,6 +2802,10 @@ namespace Object {
 		float4 upVector[smoothPointMAX];
 		int basePointCount = 0;
 		int pointCount = 0;
+		int startBendPoints = 0;
+		int endBendPoints = 0;
+
+		bool HasBendAt(bool forward) const { return (forward ? endBendPoints : startBendPoints) > 0; }
 
 		XMFLOAT3 aabbMin; // Минимальные координаты AABB (Axis-Aligned Bounding Box)
 		XMFLOAT3 aabbMax; // Максимальные координаты AABB (Axis-Aligned Bounding Box)
@@ -2850,8 +2854,10 @@ namespace Object {
 	void smoothStarline(starline& line) {
 		line.pointCount = 0; // Сбрасываем старый результат сглаживания
 
+		const int first = line.startBendPoints;
+		const int last = line.basePointCount - 1 - line.endBendPoints;
 		float totalLength = 0;
-		for (int i = 0; i < line.basePointCount-1; i++)
+		for (int i = first; i < last; i++)
 		{
 			totalLength += distance(line.basePoint[i], line.basePoint[i + 1]);
 		}
@@ -2860,7 +2866,7 @@ namespace Object {
 		if (stepsPerSegment < 2) stepsPerSegment = 2;
 
 		// Если исходных точек недостаточно для сглаживания или шаг некорректен
-		if (line.basePointCount < 2 || stepsPerSegment <= 0) {
+		if (last <= first || line.basePointCount >= smoothPointMAX) {
 			// Просто копируем исходные точки в результирующий массив
 			int limit = (line.basePointCount > smoothPointMAX) ? smoothPointMAX : line.basePointCount;
 			for (int i = 0; i < limit; ++i) {
@@ -2871,12 +2877,18 @@ namespace Object {
 		}
 
 		// Проходим по сегментам между исходными точками basePoint
-		for (int i = 0; i < line.basePointCount - 1; ++i) {
+		// Keep the sampled end arcs out of Catmull-Rom and reserve space for both.
+		const int capacity = smoothPointMAX - first - line.endBendPoints - 1;
+		stepsPerSegment = (std::min)(stepsPerSegment, capacity / (last - first));
+		for (int i = 0; i < first; ++i)
+			line.point[line.pointCount++] = line.basePoint[i];
+
+		for (int i = first; i < last; ++i) {
 			// Формируем 4 опорные точки для Кэтмулла-Рома (с виртуальным продлением на краях)
-			float4 p0 = (i == 0) ? line.basePoint[i] : line.basePoint[i - 1];
+			float4 p0 = (i == first) ? line.basePoint[i] : line.basePoint[i - 1];
 			float4 p1 = line.basePoint[i];
 			float4 p2 = line.basePoint[i + 1];
-			float4 p3 = (i == line.basePointCount - 2) ? line.basePoint[i + 1] : line.basePoint[i + 2];
+			float4 p3 = (i + 1 == last) ? line.basePoint[i + 1] : line.basePoint[i + 2];
 
 			// Генерируем промежуточные точки внутри текущего сегмента
 			for (int step = 0; step < stepsPerSegment; ++step) {
@@ -2892,8 +2904,8 @@ namespace Object {
 		}
 
 		// Добавляем финальную опорную точку, чтобы линия завершилась корректно
-		if (line.pointCount < smoothPointMAX) {
-			line.point[line.pointCount] = line.basePoint[line.basePointCount - 1];
+		for (int i = last; i < line.basePointCount && line.pointCount < smoothPointMAX; ++i) {
+			line.point[line.pointCount] = line.basePoint[i];
 			line.pointCount++;
 		}
 	}
@@ -3272,6 +3284,7 @@ namespace Object {
 
 		starLineList.line[currentLine].baseColor = float4(in.r / 100.f, in.g / 100.f, in.b / 100.f, in.brightness / 100.f);
 		starLineList.line[currentLine].basePoint[0] = float4(in.x / (float)denom, in.y / (float)denom, in.z / (float)denom, in.rad / (float)denom);
+		starLineList.line[currentLine].startBendPoints = starLineList.line[currentLine].endBendPoints = 0;
 		starLineList.line[currentLine].basePointCount = 1;
 
 		starLineList.line[currentLine].point[0] = starLineList.line[currentLine].basePoint[0];
@@ -7234,7 +7247,7 @@ inline float4 GetPathPointBetweenStars(int a, int b, float t = 0.5f, int* outLin
 	for (int i = 0; i < firstStarLine; i++)
 	{
 		const starline& line = starLineList.line[i];
-		for (int j = 0; j < line.basePointCount; j++)
+		for (int j = line.startBendPoints; j < line.basePointCount - line.endBendPoints; j++)
 		{
 			float d = distance(line.basePoint[j], target);
 			if (d < best)
@@ -7307,8 +7320,10 @@ inline bool BuildGeminiLocation()
 	s.gapLength = 6.0f;
 	s.minSegmentLength = 4.0f;
 	s.maxSegmentLength = 200.0f;  // с запасом под самые длинные связи
-	s.overlap = 0.8f;
+	s.gapOverlap = 3.0f;
+	s.gapLateralSeparation = 2.0f;
 	s.endBend = 0.04f;
+	s.gapBend = 0.25f;
 	s.samplesPerSegment = 17;
 	s.seed = SEED;
 
