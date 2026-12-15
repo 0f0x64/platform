@@ -239,6 +239,48 @@
     <ClInclude Include="projectFiles\enemies\enemyQueen.h">
       <Filter>Source Files\projectFiles\enemies</Filter>
     </ClInclude>
+    <ClInclude Include="projectFiles\systems\lineGenerationAdapter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\systems\lineGenerationSystem.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\systems\starGenerationAdapter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\systems\starGenerationSystem.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\systems\starGenerationTypes.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\ui.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\uiRuntime.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\uiCore.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\uiRenderer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\dialogue.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\subtitles.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\ui\modalInput.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\examples\ui\npcCube.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="projectFiles\examples\ui\npcInteraction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Text Include="todo.txt">
