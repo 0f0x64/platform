@@ -16,6 +16,20 @@ namespace GameUI
         float interactionRadius = 12.0f;
         float cubeHalfSize = .85f;
 
+        bool IsDialogueCompleted() const { return hasTalked_ && !IsOpen(); }
+
+        void SetObjectiveText(const std::wstring& objective)
+        {
+            if (objectiveText_ != NoElement)
+            {
+                if (Element* element = ui.canvas.Find(objectiveText_))
+                {
+                    element->text = objective;
+                    SetVisible(objectiveRoot_, !objective.empty() && !IsOpen());
+                }
+            }
+        }
+
         void Initialize(dx11::XMVECTOR worldPosition)
         {
             if (initialized_)
@@ -34,6 +48,10 @@ namespace GameUI
             subtitleRoot_ = CreateRoot("NPC subtitles");
             BuildPrompt();
             BuildSubtitles();
+
+            objectiveRoot_ = CreateRoot("Level objective");
+            BuildObjective();
+            Close();
         }
 
         bool IsOpen() const { return session_.IsOpen(); }
@@ -71,6 +89,7 @@ namespace GameUI
             }
             if (ui.Active() && !otherModal && nearby && !IsOpen() && ui.KeyPressed('E'))
             {
+                hasTalked_ = true;
                 subtitles_.Stop();
                 session_.Start(CreateDialogue());
                 BuildDialogue();
@@ -124,6 +143,7 @@ namespace GameUI
             subtitleRoot_ = NoElement;
             subtitleSpeaker_ = NoElement;
             subtitleText_ = NoElement;
+            objectiveRoot_ = NoElement;
             session_.Close();
             subtitles_.Stop();
             lastSubtitleTime_ = 0;
@@ -131,6 +151,7 @@ namespace GameUI
             textureStatus_.clear();
             cube_.Shutdown();
             initialized_ = false;
+            
         }
 
     private:
@@ -146,6 +167,10 @@ namespace GameUI
         bool initialized_ = false;
         bool nearby_ = false;
         std::wstring textureStatus_;
+        
+        bool hasTalked_ = false;
+        ElementId objectiveRoot_ = NoElement;
+        ElementId objectiveText_ = NoElement;
 
         static ElementId CreateRoot(const char* name, bool modal = false)
         {
@@ -328,6 +353,18 @@ namespace GameUI
             {
                 BuildDialogue();
             }
+        }
+
+        void BuildObjective()
+        {
+            Element& panel = AddPanel(*ui.canvas.Find(objectiveRoot_), "Objective panel", { 0, .86f },
+                { .62f, .08f }, { .02f, .035f, .07f, .88f });
+            panel.interactable = false;
+
+            Element& label = AddLabel(panel, "Objective text", L"", {}, { .95f, .85f }, 20);
+            label.interactable = false;
+            label.textColor = { .45f, .88f, 1.0f, 1.0f };
+            objectiveText_ = label.Id();
         }
     };
 

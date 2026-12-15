@@ -48,13 +48,25 @@ struct AliveCreation {
 #include "enemies/enemyRenderer.h"
 
 struct inputController_ {
-	
+
 	struct {
 		float yaw = 0.0f;
 		float pitch = 0.0f;
 		float sensitivity = 0.0015f;
 		bool isInitialized = false;
 		float skeletonYaw = 0.0f;
+
+		void releaseCursor(bool forceShow = false)
+		{
+			if (isInitialized)
+			{
+				isInitialized = false;
+				if (forceShow)
+				{
+					ShowCursor(TRUE);
+				}
+			}
+		}
 
 		void processInput()
 		{
@@ -311,7 +323,7 @@ struct hero_ : AliveCreation {
 	Object::MeshInstance bowMesh = Object::MeshInstance();
 	Object::MeshInstance shieldMesh = Object::MeshInstance();
 	Object::MeshInstance arrowMesh = Object::MeshInstance();
-	
+
 	//
 	collision::SphereCollider* collider = []()
 		{
@@ -370,10 +382,10 @@ struct hero_ : AliveCreation {
 	float jumpStartImpulse = 6.f;
 	float jumpLandingTreshold = .01f;
 	float jumpDeAccel = .98;
-	
+
 	float airProgress = 0;
-	
-	float yOffset = .5*1000.;
+
+	float yOffset = .5 * 1000.;
 
 	float chargeTimer = 0.0f;
 	bool isCharging = false;
@@ -425,7 +437,7 @@ struct hero_ : AliveCreation {
 
 	bool firstRun = true;
 	bool respawnInProgress = true;
-		
+
 	static XMVECTOR ProjectRailUp(XMVECTOR up, XMVECTOR tangent)
 	{
 		return up - tangent * XMVectorGetX(XMVector3Dot(up, tangent));
@@ -590,7 +602,7 @@ struct hero_ : AliveCreation {
 			XMVECTOR relative = offset + travel * time;
 			float projection = clamp(XMVectorGetX(XMVector3Dot(relative, segment)) / segmentLengthSq, 0.0f, 1.0f);
 			return XMVectorGetX(XMVector3LengthSq(relative - segment * projection));
-		};
+			};
 		if (distanceAtTime(1.0f) < distanceAtTime(closestTime)) closestTime = 1.0f;
 		if (distanceAtTime(closestTime) > radiusSq) return false;
 		hitTime = 0.0f;
@@ -1168,12 +1180,12 @@ struct hero_ : AliveCreation {
 		}
 
 		//if (!gravity.mode && jumpChargeProgress != 1.0f) {
-			if (jumpChargeProgress != 1.0f) {
-				mesh.PlayAnimation(2);
-			}
-			else {
-				mesh.StopAnimation(2);
-			}
+		if (jumpChargeProgress != 1.0f) {
+			mesh.PlayAnimation(2);
+		}
+		else {
+			mesh.StopAnimation(2);
+		}
 		//}
 	}
 
@@ -1241,7 +1253,7 @@ struct hero_ : AliveCreation {
 
 			pos = getRandVector4() * range;
 			startAirDistance = length3(V2F(pos));
-			
+
 			//int startLine = rand()% Object::starLineList.lineCount;
 			//int startPoint = rand() % (Object::starLineList.line[startLine].pointCount-2)+1;
 
@@ -1338,7 +1350,7 @@ struct hero_ : AliveCreation {
 		}
 
 	}
-	
+
 	//
 	void UpdateCollider()
 	{
@@ -1624,7 +1636,7 @@ struct hero_ : AliveCreation {
 		}
 
 		bool pressingMove = false;
-		
+
 		// TODO При нажатии кнопки вперед, а потом при развороте больше одного раза звук торможения больше не проигрывается
 		if (inputController.isForwardPressed())
 		{
@@ -1760,7 +1772,7 @@ struct hero_ : AliveCreation {
 		bool pressingRotation = false;
 		if (inputController.isLeftPressed())
 		{
-			axisAngleSpeed -= axisAngleAccel*sign(speedFactor) *deltaTime;
+			axisAngleSpeed -= axisAngleAccel * sign(speedFactor) * deltaTime;
 			pressingRotation = true;
 		}
 		if (inputController.isRightPressed())
@@ -1777,7 +1789,7 @@ struct hero_ : AliveCreation {
 		}
 
 		axisAngleSpeed = clamp(axisAngleSpeed, -maxAxisAngleSpeed, maxAxisAngleSpeed);
-		axisAngle += axisAngleSpeed *deltaTime;
+		axisAngle += axisAngleSpeed * deltaTime;
 	}
 
 	XMVECTOR getSmoothTangent() const
@@ -1793,7 +1805,7 @@ struct hero_ : AliveCreation {
 					return XMVector3Normalize(span);
 			}
 			return XMVectorZero();
-		};
+			};
 
 		// Blend the two vertex tangents symmetrically, even when points repeat.
 		const XMVECTOR before = segmentDirection(current - 1, -1);
@@ -1810,7 +1822,7 @@ struct hero_ : AliveCreation {
 			// Keep the segment's direction through a sharp reversal.
 			if (XMVectorGetX(XMVector3Dot(tangent, neighbor)) < -0.9999f) return tangent;
 			return XMVector3Normalize(tangent + neighbor);
-		};
+			};
 		const float fraction = clamp(pointIndex - (float)current, 0.0f, 1.0f);
 		return XMVector3Normalize(XMVectorLerp(vertexTangent(before), vertexTangent(after), fraction));
 	}
@@ -1958,8 +1970,8 @@ struct hero_ : AliveCreation {
 			const auto& line = Object::starLineList.line[i];
 			if (line.aabbValid &&
 				(XMVectorGetX(origin) < line.aabbMin.x - RailStepDistance || XMVectorGetX(origin) > line.aabbMax.x + RailStepDistance ||
-				 XMVectorGetY(origin) < line.aabbMin.y - RailStepDistance || XMVectorGetY(origin) > line.aabbMax.y + RailStepDistance ||
-				 XMVectorGetZ(origin) < line.aabbMin.z - RailStepDistance || XMVectorGetZ(origin) > line.aabbMax.z + RailStepDistance))
+					XMVectorGetY(origin) < line.aabbMin.y - RailStepDistance || XMVectorGetY(origin) > line.aabbMax.y + RailStepDistance ||
+					XMVectorGetZ(origin) < line.aabbMin.z - RailStepDistance || XMVectorGetZ(origin) > line.aabbMax.z + RailStepDistance))
 				continue;
 
 			// A branch of this junction must be entered through its common end.
@@ -2096,8 +2108,8 @@ struct hero_ : AliveCreation {
 			const auto& line = Object::starLineList.line[i];
 			if (line.aabbValid &&
 				(XMVectorGetX(origin) < line.aabbMin.x - reach || XMVectorGetX(origin) > line.aabbMax.x + reach ||
-				 XMVectorGetY(origin) < line.aabbMin.y - reach || XMVectorGetY(origin) > line.aabbMax.y + reach ||
-				 XMVectorGetZ(origin) < line.aabbMin.z - reach || XMVectorGetZ(origin) > line.aabbMax.z + reach))
+					XMVectorGetY(origin) < line.aabbMin.y - reach || XMVectorGetY(origin) > line.aabbMax.y + reach ||
+					XMVectorGetZ(origin) < line.aabbMin.z - reach || XMVectorGetZ(origin) > line.aabbMax.z + reach))
 				continue;
 
 			const int endpoint = node.SharedEndpoint(line);
@@ -2376,11 +2388,13 @@ struct hero_ : AliveCreation {
 
 		arrow()
 			: startPosition(float4()), position(float4()), direction(float4()), charge(0), rotation(XMMatrixIdentity())
-		{}
+		{
+		}
 
 		arrow(float4 Position, float4 Direction, float Charge, XMMATRIX Rotation)
 			: startPosition(Position), position(Position), direction(Direction), charge(Charge), rotation(Rotation)
-		{}
+		{
+		}
 	};
 	std::vector<arrow> arrows;
 
@@ -2726,7 +2740,7 @@ struct gameCamera_ {
 		ConstBuf::Set(ConstBuf::cBuffer::camera, ConstBuf::target::both);
 	}
 
-	XMMATRIX calcCameraMatrix(XMVECTOR right, XMVECTOR up, XMVECTOR forward,XMVECTOR eye )
+	XMMATRIX calcCameraMatrix(XMVECTOR right, XMVECTOR up, XMVECTOR forward, XMVECTOR eye)
 	{
 		XMMATRIX viewMatrix = XMMatrixIdentity();
 		viewMatrix.r[0] = XMVectorSet(XMVectorGetX(right), XMVectorGetX(up), XMVectorGetX(forward), 0.0f);
@@ -2882,13 +2896,15 @@ namespace Loop
 		dx11::Audio::SetVolume(swarmVoice, 1.f - minDist / 20.f);
 	}
 
+
+
 	void Precalc()
 	{
-		InputAsm::Set({topology::triList});
+		InputAsm::Set({ topology::triList });
 		ConstBuf::Update(ConstBuf::cBuffer::global);
 
-		for (int i = 1 ;i < 4; i++) { 
-			ConstBuf::Set((ConstBuf::cBuffer)i,ConstBuf::target::both); 
+		for (int i = 1;i < 4; i++) {
+			ConstBuf::Set((ConstBuf::cBuffer)i, ConstBuf::target::both);
 		}
 
 		isPrecalc = true;
@@ -2932,7 +2948,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 
 			BasicCam::setCamKey({
 				.camTime = 615,
@@ -2956,21 +2972,21 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 
 			BasicCam::processCam();
-			
+
 		}
 	}
 
 	void Compose()
 	{
-		RenderTarget::Set({texture::mainRT,0});
+		RenderTarget::Set({ texture::mainRT,0 });
 
 		BlendMode::Set({
 			.mode = blendmode::off,
 			.op = blendop::add
-		});
+			});
 
 		ps::output.textures.screen = texture::pBuf;
 		ps::output.textures.screenMid = texture::pBufMid;
@@ -2984,7 +3000,7 @@ namespace Loop
 		vs::quad.set();
 		ps::output.set();
 
-		Drawer::NullDrawer({1,1});
+		Drawer::NullDrawer({ 1,1 });
 	}
 
 	void scene1()
@@ -3001,29 +3017,29 @@ namespace Loop
 
 		frameConst();
 
-		InputAsm::Set({topology::triList});
+		InputAsm::Set({ topology::triList });
 
 		BlendMode::Set({
 			.mode = blendmode::on,
 			.op = blendop::add
-		});
+			});
 
 
 		DepthBuf::Mode({ depthmode::off });
 
-		Culling::Set({cullmode::back});
-		
+		Culling::Set({ cullmode::back });
+
 		//cameraMan::run({});
 
 		int Dur = 20;
-		int t = timer::timeCursor / SAMPLES_IN_FRAME /FRAMES_PER_SECOND/Dur;
+		int t = timer::timeCursor / SAMPLES_IN_FRAME / FRAMES_PER_SECOND / Dur;
 
 		switch (t)
 		{
 		case 0:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 57,
 				.eye_y = 1236,
@@ -3048,12 +3064,12 @@ namespace Loop
 			BasicCam::processCam();
 
 
-			Object::Zenith({.quality = 1});
+			Object::Zenith({ .quality = 1 });
 			break;
 		case 1:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -1086,
 				.eye_y = -1198,
@@ -3074,14 +3090,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Saggitarius({ .quality = 1 });
 			break;
 		case 2:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 4,
 				.eye_y = 3800,
@@ -3102,7 +3118,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 
 			Object::Crab({ .quality = 1 });
@@ -3110,7 +3126,7 @@ namespace Loop
 		case 3:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -1926,
 				.eye_y = -1960,
@@ -3131,14 +3147,14 @@ namespace Loop
 				.fly_y = 1,
 				.fly_z = -2,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Aries({ .quality = 1 });
 			break;
 		case 4:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 2360,
 				.eye_y = -2052,
@@ -3159,14 +3175,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Scorpio({ .quality = 1 });
 			break;
 		case 5:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 1015,
 				.eye_y = -2195,
@@ -3187,14 +3203,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::LeoBigStar({ .quality = 1 });
 			break;
 		case 6:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -2462,
 				.eye_y = -4185,
@@ -3215,14 +3231,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Virgo({ .quality = 1 });
 			break;
 		case 7:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 644,
 				.eye_y = 1711,
@@ -3243,14 +3259,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Capri({ .quality = 1 });
 			break;
 		case 8:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 57,
 				.eye_y = -136,
@@ -3279,7 +3295,7 @@ namespace Loop
 		case 9:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 22,
 				.eye_y = -958,
@@ -3300,14 +3316,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Libra({ .quality = 1 });
 			break;
 		case 10:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 622,
 				.eye_y = -1022,
@@ -3328,14 +3344,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Aquarius({ .quality = 1 });
 			break;
 		case 11:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -1357,
 				.eye_y = 1027,
@@ -3356,14 +3372,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 10,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Fish({ .quality = 1 });
 			break;
 		case 12:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 57,
 				.eye_y = 1236,
@@ -3431,7 +3447,7 @@ namespace Loop
 		case 0:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 3,
 				.eye_y = -1096,
@@ -3452,16 +3468,16 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 2,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 
 
-			Object::Zenith({.quality = 1});
+			Object::Zenith({ .quality = 1 });
 			break;
 		case 1:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 26,
 				.eye_y = 3002,
@@ -3482,14 +3498,14 @@ namespace Loop
 				.fly_y = -3,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Saggitarius({ .quality = 1 });
 			break;
 		case 2:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 4,
 				.eye_y = 3800,
@@ -3510,7 +3526,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 
 			Object::Crab({ .quality = 1 });
@@ -3518,7 +3534,7 @@ namespace Loop
 		case 3:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -170,
 				.eye_y = 3689,
@@ -3539,14 +3555,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Aries({ .quality = 1 });
 			break;
 		case 4:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 526,
 				.eye_y = -928,
@@ -3567,7 +3583,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Scorpio({ .quality = 1 });
 			break;
@@ -3602,7 +3618,7 @@ namespace Loop
 		case 6:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 0,
 				.eye_y = 0,
@@ -3623,14 +3639,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Virgo({ .quality = 1 });
 			break;
 		case 7:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 49,
 				.eye_y = 1120,
@@ -3651,14 +3667,14 @@ namespace Loop
 				.fly_y = -2,
 				.fly_z = -3,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Capri({ .quality = 1 });
 			break;
 		case 8:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 49,
 				.eye_y = 1120,
@@ -3679,7 +3695,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Taurus({ .quality = 1 });
 			//
@@ -3687,7 +3703,7 @@ namespace Loop
 		case 9:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 134,
 				.eye_y = 1624,
@@ -3708,14 +3724,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 3,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Libra({ .quality = 1 });
 			break;
 		case 10:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 239,
 				.eye_y = -2499,
@@ -3736,14 +3752,14 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Aquarius({ .quality = 1 });
 			break;
 		case 11:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = -8,
 				.eye_y = 5,
@@ -3764,14 +3780,14 @@ namespace Loop
 				.fly_y = 2,
 				.fly_z = 3,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Fish({ .quality = 1 });
 			break;
 		case 12:
 			BasicCam::camCounter = 0;
 			BasicCam::setCamKey({
-				.camTime = t*SAMPLES_IN_FRAME*FRAMES_PER_SECOND*Dur,
+				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
 				.camType = keyType::set,
 				.eye_x = 10,
 				.eye_y = 5111,
@@ -3792,7 +3808,7 @@ namespace Loop
 				.fly_y = 0,
 				.fly_z = 0,
 				.jitter = 0
-			});
+				});
 			BasicCam::processCam();
 			Object::Twins({ .quality = 1 });
 			break;
@@ -3876,9 +3892,84 @@ namespace Loop
 		}
 	}
 
+	void UpdateGeminiProgression()
+	{
+		const float4 playerPos = V2F(hero.pos);
+
+		// СЕГМЕНТ 1: Паркур и развилки
+		if (!Object::geminiState.seg2Unlocked)
+		{
+#if PLATFORM_UI_DEMO
+			GameUI::npcInteraction.SetObjectiveText(L"Путь Кастора: доберитесь до голубой звезды");
+#endif
+
+			if (length3(playerPos - Object::geminiState.starPositions[13]) < 11.0f)
+			{
+				Object::UnlockSegment2();
+				// Спавним 3 группы жуков во 2-м сегменте
+				enemySystem.SpawnSwarm(Object::geminiState.starPositions[11] + float4{ 0, 1.0f, 0, 0 });
+				enemySystem.SpawnSwarm(Object::geminiState.starPositions[16] + float4{ 0, 1.0f, 0, 0 });
+				enemySystem.SpawnSwarm(Object::geminiState.starPositions[4] + float4{ 0, 1.0f, 0, 0 });
+			}
+			return;
+		}
+
+		// СЕГМЕНТ 2: Бой с жуками
+		if (!Object::geminiState.seg3Unlocked)
+		{
+#if PLATFORM_UI_DEMO
+			GameUI::npcInteraction.SetObjectiveText(L"Перемычка: уничтожьте все рои жуков (" + std::to_wstring(enemySystem.swarms.size()) + L")");
+#endif
+
+			if (enemySystem.swarms.empty())
+			{
+				Object::UnlockSegment3();
+			}
+			return;
+		}
+
+		// СЕГМЕНТ 3: Разговор с кубом
+		if (!Object::geminiState.seg4Unlocked)
+		{
+#if PLATFORM_UI_DEMO
+			GameUI::npcInteraction.SetObjectiveText(L"Плечо Поллукса: поговорите с Хранителем (клавиша E)");
+			if (GameUI::npcInteraction.IsDialogueCompleted())
+			{
+				Object::UnlockSegment4();
+			}
+#else
+			if (length3(playerPos - Object::geminiState.starPositions[5]) < 11.0f)
+			{
+				Object::UnlockSegment4();
+			}
+#endif
+			return;
+		}
+
+		// СЕГМЕНТ 4: Боссфайт
+		if (!hero.victory)
+		{
+			if (enemySystem.IsQueenAlive())
+			{
+#if PLATFORM_UI_DEMO
+				GameUI::npcInteraction.SetObjectiveText(L"Арена Поллукса: победите Королеву Роя");
+#endif
+			}
+			else
+			{
+#if PLATFORM_UI_DEMO
+				GameUI::npcInteraction.SetObjectiveText(L"Созвездие Близнецов освобождено!");
+#endif
+				hero.victory = true;
+				dx11::Audio::Play("Game_Win");
+				Log("BOSS DEFEATED — PLAYER VICTORY!\n");
+			}
+		}
+	}
+
 
 	cmd(SetHeroParams, int accel, int maxSpeed, int autoBrake, int axisAngleAccel, int maxAxisSpeed, int changeDirSpeed,
-		int jumpStartImpulse, int jumpLandingTreshold, int jumpDeAccel,  int gravitySpeed, int airSpeedAmp, int autoBrakeAxis,
+		int jumpStartImpulse, int jumpLandingTreshold, int jumpDeAccel, int gravitySpeed, int airSpeedAmp, int autoBrakeAxis,
 		int railCaptureRadiusScale, int railAttractionSpeed)
 	{
 		reflect;
@@ -3977,8 +4068,8 @@ namespace Loop
 
 		cmdCounter = precalcOfs;
 		frameConst();
-		
-		//
+
+		/*
 
 		//Object::initPatches(hero.pathControl.Time);
 
@@ -4051,27 +4142,31 @@ namespace Loop
 		//	alpha = ::std::clamp(alpha, 0.0f, 1.0f);
 		//	//TODO: implement characters and camera matrix interpolation (render only)
 		//}
+		*/
 
 				// 1. Вызываем initPatches ОДИН РАЗ ЗА КАДР (как было изначально)
 		Object::initPatches(hero.pathControl.Time);
 
-		float deltaTime = processTimer();
-
-		#if PLATFORM_UI_DEMO
-		const int spawnLine = Object::firstStarLine + Object::START_STAR;
-		if (spawnLine >= 0 && spawnLine < Object::starLineList.lineCount)
+#if PLATFORM_UI_DEMO
 		{
-			const float starRadius = Object::starLineList.line[spawnLine].basePoint[0].w;
-			const XMVECTOR npcPosition = F2V(Object::GetStarPos(Object::START_STAR))
-				+ XMVectorSet(starRadius + 2.0f, 2.0f, 0.0f, 0.0f);
+			const float4 star6 = Object::geminiState.starPositions[5];
+			const float4 star4 = Object::geminiState.starPositions[3];
+			const float4 diff = star4 - star6;
+			const float len = length3(diff);
+			const float4 dirBeforeStar6 = len > 0.001f ? (diff / len) : float4{ -1.0f, 0.0f, 0.0f, 0.0f };
+			const XMVECTOR npcPosition = F2V(star6 + dirBeforeStar6 * 12.0f) + XMVectorSet(0.0f, 1.5f, 0.0f, 0.0f);
 			GameUI::npcInteraction.Initialize(npcPosition);
 		}
-		#endif
+#endif
+
+		float deltaTime = processTimer();
+
 		const bool uiWasOpen = gameUiCapturesInput;
 		GameUI::ui.BeginFrame(hWnd);
-		#if PLATFORM_UI_DEMO
+
+#if PLATFORM_UI_DEMO
 		GameUI::npcInteraction.Update(hWnd, gameCam, hero.pos, !hero.dead && !hero.victory);
-		#endif
+#endif
 		GameUI::ui.Update();
 		if (uiWasOpen != gameUiCapturesInput)
 		{
@@ -4097,7 +4192,15 @@ namespace Loop
 		static HeroRenderPose renderHeroPose = currentHeroPose;
 		if (GetActiveWindow() == hWnd && gameCam && !gameUiCapturesInput)
 		{
-			inputController.mouse.processInput();
+			if (!hero.victory)
+			{
+				inputController.mouse.processInput();
+			}
+			else
+			{
+				inputController.mouse.releaseCursor(true);
+			}
+
 			hero.Respawn();
 			if (cameraFirstFrame)
 			{
@@ -4165,6 +4268,7 @@ namespace Loop
 				hero.UpdateCollider();
 				hero.UpdateDamageState(physicsStep);
 				enemySystem.Update(physicsStep, hero.collider, hero);
+				UpdateGeminiProgression();
 				CheckVictoryTrigger();
 				CheckPlayerEnemyCollisions();
 				processAmbient();
@@ -4201,12 +4305,14 @@ namespace Loop
 		}
 		else
 		{
+			inputController.mouse.releaseCursor(false);
 			inputController.jumpKeyIsDown = false;
 			inputController.jumpReleased = false;
 			hero.isCharging = false;
 			hero.chargeTimer = 0.0f;
 			hero.jumpChargeProgress = 1.0f;
 		}
+
 
 		if (!isPrecalc)
 		{
@@ -4313,6 +4419,7 @@ namespace Loop
 			hero.arrowMesh.Attach(arrowMeshAsset);
 			levelEnd.mesh.Attach(sphereMeshAsset);
 
+
 			hero.mesh.playStates[0].isPlaying = false;
 
 			hero.mesh.playStates[1].looped = true;
@@ -4358,8 +4465,16 @@ namespace Loop
 			hero.bowMesh.playStates[0].looped = true;
 			hero.bowMesh.playStates[0].speed = 0.4f;
 
-			enemySystem.ResetRandomOnLines();
+			//enemySystem.ResetRandomOnLines();
 
+			Enemies::SpawnConfig levelSpawnCfg;
+			levelSpawnCfg.swarmCount = 0; // Не спавним случайных врагов в Сегменте 1
+			enemySystem.Reset(float4{ 0,0,0,0 }, float4{ 1,0,0,0 }, float4{ 0,0,1,0 }, Enemies::EnemySystem::DefaultSeed, levelSpawnCfg);
+
+			// Спавним босса сразу со старта уровня в центре кольца (звезда №16)
+			float4 qp = Object::geminiState.bossCenter;
+			qp.y += 2.5f;
+			enemySystem.InitializeQueen(qp);
 
 			//блок для спавна в звезде
 			//float4 qp = Object::GetStarPos(Object::Queen_STAR);
@@ -4368,13 +4483,14 @@ namespace Loop
 			//qp.x += QUEEN_SPAWN_OFFSET;
 			//qp.z += QUEEN_SPAWN_OFFSET;
 			//блок для спавна на линии
-			int queenLine = -1;
-			float4 qp = Object::GetPathPointBetweenStars(4, 14, 0.5f, &queenLine);   // звёзды 5 и 15
-			qp.y += 2.0f;
 			//
-			enemySystem.InitializeQueen(qp);
+			//int queenLine = -1;
+			//float4 qp = Object::GetPathPointBetweenStars(4, 14, 0.5f, &queenLine);   // звёзды 5 и 15
+			//qp.y += 2.0f;
+			//
+			//enemySystem.InitializeQueen(qp);
 			//enemySystem.InitializeQueen(float4(-96, -206, -163));
-				
+
 			enemyRenderer.Load(enemySystem);
 
 			levelEnd.collider = collision::CreateSphereCollider();
@@ -4451,7 +4567,7 @@ namespace Loop
 					1.0f
 				);
 			}
-			
+
 
 			float4 p = V2F(renderHeroPose.position * 10000.);
 			Object::Mesh({
@@ -4514,10 +4630,10 @@ namespace Loop
 			.stencil = switcher::on,
 			.zoom = 100
 			});*/
-				
+
 
 		Object::hero_pos = V2F(renderHeroPose.position);
-		
+
 		Object::Girl({
 				.quality = 1,
 				.xPos = 0,
@@ -4529,10 +4645,12 @@ namespace Loop
 			});
 
 
+		
 		Compose();
-		#if PLATFORM_UI_DEMO
+		
+#if PLATFORM_UI_DEMO
 		GameUI::npcInteraction.Render();
-		#endif
+#endif
 
 	}
 
@@ -4567,35 +4685,35 @@ namespace Loop
 		int Dur = 20;
 		int t = timer::timeCursor / SAMPLES_IN_FRAME / FRAMES_PER_SECOND / Dur;
 
-		
-			BasicCam::camCounter = 0;
-			BasicCam::setCamKey({
-				.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
-				.camType = keyType::set,
-				.eye_x = 10,
-				.eye_y = 5111,
-				.eye_z = 0,
-				.at_x = 0,
-				.at_y = 0,
-				.at_z = 0,
-				.up_x = -254,
-				.up_y = 0,
-				.up_z = -21,
-				.angle = 100,
-				.sType = sliderType::follow,
-				.slide_x = 0,
-				.slide_y = 0,
-				.slide_z = 710,
-				.axisType = camAxis::global,
-				.fly_x = 0,
-				.fly_y = 0,
-				.fly_z = 0,
-				.jitter = 0
-				});
-			BasicCam::processCam();
-			Object::Twins({ .quality = 1 });
-			//break;
-		
+
+		BasicCam::camCounter = 0;
+		BasicCam::setCamKey({
+			.camTime = t * SAMPLES_IN_FRAME * FRAMES_PER_SECOND * Dur,
+			.camType = keyType::set,
+			.eye_x = 10,
+			.eye_y = 5111,
+			.eye_z = 0,
+			.at_x = 0,
+			.at_y = 0,
+			.at_z = 0,
+			.up_x = -254,
+			.up_y = 0,
+			.up_z = -21,
+			.angle = 100,
+			.sType = sliderType::follow,
+			.slide_x = 0,
+			.slide_y = 0,
+			.slide_z = 710,
+			.axisType = camAxis::global,
+			.fly_x = 0,
+			.fly_y = 0,
+			.fly_z = 0,
+			.jitter = 0
+			});
+		BasicCam::processCam();
+		Object::Twins({ .quality = 1 });
+		//break;
+
 
 
 		Compose();
@@ -4612,12 +4730,12 @@ namespace Loop
 		cmdCounter = precalcOfs;
 
 		frameConst();
-		
-		RenderTarget::Set({texture::mainRT,0});
+
+		RenderTarget::Set({ texture::mainRT,0 });
 		RenderTarget::Clear({ 11, 11, 11, 255 });
 		DepthBuf::Clear({});
 		tracker::Music();
-			
+
 	}
 
 
