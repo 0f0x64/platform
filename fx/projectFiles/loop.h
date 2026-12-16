@@ -4380,7 +4380,7 @@ namespace Loop
 			arrowMeshAsset->LoadGeometry("..//fx//projectFiles//Arrow.glb");
 			sphereMeshAsset->LoadGeometry("..//fx//projectFiles//Sphere.glb");
 			bowMeshAsset->LoadGeometry("..//fx//projectFiles//Bow_anim_hold.glb");
-			shieldMeshAsset->LoadGeometry("..//fx//projectFiles//Shield.glb");
+			shieldMeshAsset->LoadGeometry("..//fx//projectFiles//Shield2.glb");
 
 			hero.mesh.Attach(heroMeshAsset);
 			hero.bowMesh.Attach(bowMeshAsset);
