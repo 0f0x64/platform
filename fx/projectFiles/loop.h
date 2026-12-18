@@ -164,7 +164,7 @@ struct inputController_ {
 			static float turnLookStart = 0.0f;
 			static float turnLookTarget = 0.0f;
 
-			const float turnThreshold = XMConvertToRadians(110.0f);
+			const float turnThreshold = XMConvertToRadians(92.9f);
 			const int frames = 30;
 
 			Object::MeshInstance::ClipPlayState& clip = mesh.playStates[7];

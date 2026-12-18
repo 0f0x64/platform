@@ -621,7 +621,7 @@ namespace editor
 			}
 			return false;
 		}
-
+		/*
 		bool saveChanges()
 		{
 
@@ -664,6 +664,48 @@ namespace editor
 
 			return false;
 
+		}
+		*/
+
+		bool saveChanges()
+		{
+			CLSID clsid;
+			if (FAILED(::CLSIDFromProgID(L"VisualStudio.DTE", &clsid)))
+				return false;
+
+			CComPtr<IUnknown> punk;
+			if (FAILED(::GetActiveObject(clsid, NULL, &punk)) || !punk)
+				return false;
+
+			// Берем стандартный IDispatch вместо EnvDTE::_DTE (не требует регистрации x86 прокси)
+			CComPtr<IDispatch> pDTE;
+			if (FAILED(punk->QueryInterface(IID_IDispatch, (void**)&pDTE)) || !pDTE)
+				return false;
+
+			// 1. Получаем свойство DTE.ActiveDocument
+			CComVariant varDoc;
+			if (FAILED(pDTE.GetPropertyByName(L"ActiveDocument", &varDoc)) || varDoc.vt != VT_DISPATCH || !varDoc.pdispVal)
+				return false;
+
+			CComPtr<IDispatch> pDoc = varDoc.pdispVal;
+
+			// 2. Проверяем свойство ActiveDocument.Saved
+			CComVariant varSaved;
+			if (FAILED(pDoc.GetPropertyByName(L"Saved", &varSaved)) || varSaved.vt != VT_BOOL)
+				return false;
+
+			// 3. Если файл не сохранен (VARIANT_FALSE), вызываем метод ActiveDocument.Save(L"")
+			if (varSaved.boolVal == VARIANT_FALSE)
+			{
+				CComVariant emptyPath(L"");
+				CComVariant varStatus;
+				if (FAILED(pDoc.Invoke1(L"Save", &emptyPath, &varStatus)))
+					return false;
+
+				return true;
+			}
+
+			return false;
 		}
 
 

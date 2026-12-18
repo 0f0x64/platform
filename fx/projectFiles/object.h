@@ -7387,7 +7387,7 @@ namespace Object
 			geminiState.starPositions[i] = float4{ stars[i].position.x, stars[i].position.y, stars[i].position.z, 0.0f };
 
 		geminiState.bossCenter = geminiState.starPositions[15]; // Звезда №16
-		stars[15].position.y -= 22.0f; //чтобы звезда не перекрывала босса и жуков
+		stars[15].position.y -= 10.0f; //чтобы звезда не перекрывала босса и жуков
 
 		// Настройки для Сегмента 1: линии с разрывами для прыжков
 		LineGeneration::Settings parkourSettings;
@@ -7400,6 +7400,7 @@ namespace Object
 		parkourSettings.endBend = 0.04f;
 		parkourSettings.samplesPerSegment = 17;
 		parkourSettings.seed = SEED;
+		parkourSettings.gapBend = 0.9f;
 
 		// Настройки для Сегментов 2 и 3: сплошные линии без разрывов для боя и диалога
 		LineGeneration::Settings solidSettings = parkourSettings;
