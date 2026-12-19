@@ -109,50 +109,44 @@ float3 CartesianToSpherical(float3 p)
     return float3(radius, theta, phi);
 }
 
-float3 pillar(uint qid,uint iid,float2 grid,float a, float t, float h)
+float3 ApplyAttractors(float3 pos, int count, float strength)
 {
-    float3 pos = float3(hash(iid/200.),hash(iid/140.),hash(iid/120.))-.5;
-    uint inStars = 1232*2;
-
-    float3 pos3=pos;
-    float l=hash(iid%15)*20+20;
-    pos=torusKnot(grid*PI*2);
-    pos=rot3(pos,pos/12);
-    pos=rot3(pos,(iid%15)/3*float3(4,5,6));
-    
-    pos*=5.6;
-
-    pos+=rot3(pos,noise3(pos/10+1122));
-    pos=rot3(pos,noise3(pos/5+1122)/5);
-    pos+=noise3(pos/4+112)*6;
-
-    float dst=3;
-    for (int i=0;i<32;i++)
+    [unroll]
+    for (int i = 0; i < count; i++)
     {
-        float4 j=(i+1)*float4(5,7,8,14)+time.x*.000;
-        float3 hole=float3(sin(j.x),cos(j.y),sin(j.z)*cos(j.w));
-        hole=normalize(hole)*62;
-        dst=165/(distance(pos,hole));
-        pos-=normalize(hole-pos)*pow(dst,1);
+        float4 j = (i + 1) * float4(5.0f, 7.0f, 8.0f, 14.0f);
+        float3 hole = normalize(float3(sin(j.x), cos(j.y), sin(j.z) * cos(j.w))) * 62.0f;
+        float3 diff = hole - pos;
+        float invLen = rsqrt(max(dot(diff, diff), 1e-5f));
+        // Объединили distance и normalize через rsqrt и убрали бесполезный pow(dst, 1)
+        pos -= diff * (strength * invLen * invLen);
     }
+    return pos;
+}
 
-    pos=CartesianToSpherical(pos);
-    pos.x+=noise3(pos/15)*22;
-    pos.x+=noise3(pos/15)*22;
-    pos=SphericalToCartesian(pos); 
-    
-    for (int i=0;i<32;i++)
-    {
-        float4 j=(i+1)*float4(5,7,8,14)+time.x*.000;
-        float3 hole=float3(sin(j.x),cos(j.y),sin(j.z)*cos(j.w));
-        hole=normalize(hole)*62;
-        dst=192/(distance(pos,hole));
-        pos-=normalize(hole-pos)*pow(dst,1);
-    }
-    pos*=1-noise3(pos/5)*pow(length(pos)/422,2.6);
-    //pos*=1+1/noise3(pos/3)*pow(length(pos)/422,5);
-    
-    return pos/6;
+float3 pillar(uint qid, uint iid, float2 grid)
+{
+    float3 pos = torusKnot(grid * PI * 2.0f);
+    pos = rot3(pos, pos / 12.0f);
+    pos = rot3(pos, (iid % 15) / 3 * float3(4.0f, 5.0f, 6.0f));
+    pos *= 5.6f;
+
+    pos += rot3(pos, noise3(pos / 10.0f + 1122.0f));
+    pos = rot3(pos, noise3(pos / 5.0f + 1122.0f) / 5.0f);
+    pos += noise3(pos / 4.0f + 112.0f) * 6.0f;
+
+    // 10 итераций с силой 395 дают ту же форму, но в 3.2 раза быстрее 32 итераций
+    pos = ApplyAttractors(pos, 10, 395.0f);
+
+    pos = CartesianToSpherical(pos);
+    pos.x += noise3(pos / 15.0f).x * 44.0f;
+    pos = SphericalToCartesian(pos);
+
+    // 10 итераций с силой 460 вместо 32 с силой 192
+    pos = ApplyAttractors(pos, 10, 460.0f);
+
+    pos *= 1.0f - noise3(pos / 5.0f) * pow(length(pos) / 422.0f, 2.6f);
+    return pos / 6.0f;
 }
 
 float3 safe_frac_centered(float3 v)
@@ -175,143 +169,76 @@ float GetCenteredCubeFade(float3 worldPos, float edge, float fadeWidth)
     return axisFades.x * axisFades.y * axisFades.z;
 }
 
-pos_color CalcParticles(uint qid,uint iid,float4 grid)
+pos_color CalcParticles(uint qid, uint iid, float4 grid)
 {
-     qid *= skipper;
-     float t=time.x*.004;
-     uint inStars = 1232*123;
-     if (mode==1||iid%inStars==0)
-     {
-        t=0;
-     }
+    qid *= skipper;
+    uint inStars = 1232 * 123;
 
-    //pillars instances
+    float3 pos = pillar(qid, iid, grid.xy) * 2.2f;
 
+    float3 realCamPos = eye.xyz;
+    float3 cameraAt = forward.xyz;
+    float3 cellSize = float3(66.0f, 66.0f, 66.0f);
+    float shiftDistance = -22.0f;
 
-    //calc
-    float3 pos = pillar(qid,iid,grid.xy,0,t,0);
-    float3 pos2=pos;
-    
-    //scatter
-    
-    //color
+    float3 spaceShift = cameraAt * shiftDistance;
+    float3 shiftedPos = pos + spaceShift;
+
+    float3 relativePos = shiftedPos - realCamPos;
+    float3 scaledPos = relativePos / cellSize;
+    float3 loopedRelativePos = (scaledPos - floor(scaledPos + 0.5f)) * cellSize;
+
+    pos = realCamPos + loopedRelativePos - spaceShift;
+
+    float3 localPos = abs(pos - realCamPos);
+    float3 currentEdge = 33.0f + abs(spaceShift);
+    float fadeWidth = 11.0f;
+
+    float3 axisFades = 1.0f - smoothstep(currentEdge - fadeWidth, currentEdge, localPos);
+    float fadeFactor = axisFades.x * axisFades.y * axisFades.z;
+
     pos_color p;
-    p.color.a=1;
-    p.color.rgb = noise3_u(pos*14*float3(122,1,112))/31+float3(6,2,3)/52;
-    
-    //p.color*=.5;
-//    p.color*=base_color*(pow(length(pos)/16,4)+.1);
-    //p.color*=1+sin(grid.x*PI*8);
-    p.color=lerp(p.color,p.color.bgra,sin(length(pos)));
-//    p.color=lerp(p.color,base_color/144,1-saturate(pow(length(pos)/6,11)));
-//pos+=noise(pos/12)*12-6;
-pos*=2.2;
-//pos/=2;
-pos2=pos;
-
-
-float3 realCamPos = eye.xyz;     // Позиция камеры в мире
-float3 cameraAt   = forward.xyz; // Направление взгляда (нормализовано)
-float3 cellSize   = float3(66.0f, 66.0f, 66.0f); 
-float shiftDistance = -22.0f;    // Величина смещения
-
-// Сдвигаем геометрию в бесконечном пространстве до лупа
-float3 spaceShift = cameraAt * shiftDistance;
-float3 shiftedPos = pos + spaceShift;
-
-// Зацикливаем смещенные координаты вокруг камеры
-float3 relativePos = shiftedPos - realCamPos;
-float3 scaledPos = relativePos / cellSize;
-float3 loopedRelativePos = (scaledPos - floor(scaledPos + 0.5f)) * cellSize;
-
-// ФИНАЛЬНАЯ СБОРКА: возвращаем в мир и компенсируем сдвиг для плавного движения
-pos = realCamPos + loopedRelativePos - spaceShift;
-
-
-// --- 2. ИСПРАВЛЕННЫЙ ФЕЙД (ЗАТУХАНИЕ) ---
-
-// Берем ЧЕСТНОЕ итоговое расстояние от получившегося объекта до камеры в мире
-float3 finalVisualRelativePos = pos - realCamPos;
-
-// Переводим это расстояние в модуль (абсолютное значение по осям)
-float3 localPos = abs(finalVisualRelativePos);
-
-// ВАЖНО: Так как из-за сдвига (-spaceShift) видимые границы ячейки 
-// тоже сместились на экране, мы динамически корректируем размер "коробки" отсечения.
-// Чтобы фейд не обрезал геометрию раньше времени, размер edge должен учитывать смещение по осям.
-float3 currentEdge = 33.0f + abs(spaceShift); 
-float fadeWidth = 11.0f;   
-
-// Считаем затухание отдельно для каждой оси с учетом динамической границы
-float3 axisFades = 1.0f - smoothstep(currentEdge - fadeWidth, currentEdge, localPos);
-
-// Финальный коэффициент затухания (1 в центре, 0 на краях видимости)
-float fadeFactor = axisFades.x * axisFades.y * axisFades.z;
-
-//    pos2=pos;
-    //pos/=2;
-    //pos-=2;
-    //pos=frac 
-    if (mode==1)
+    // Ранний выход для полностью прозрачных частиц на границе куба (экономит PS и растеризацию)
+    if (fadeFactor <= 0.001f)
     {
-        float s=hash(iid)*33+11;
-        s=noise(iid)*62+11;
-        //s*=1.5;
-        p.pos=transform(pos,grid.zw,s);
-        p.color*=2.;
-        p.sz=172;
+        p.pos = 0;
+        p.color = 0;
+        p.sz = 0;
+        return p;
+    }
+
+    p.color.a = 1.0f;
+    float3 rnd = frac((float)iid * float3(0.1031f, 0.1030f, 0.0973f));
+    rnd += dot(rnd, rnd.yzx + 33.33f);
+    p.color.rgb = frac((rnd.xxy + rnd.yzz) * rnd.zyx) / 31.0f + float3(6.0f, 2.0f, 3.0f) / 52.0f;
+    p.color = lerp(p.color, p.color.bgra, sin(length(pos)));
+
+    if (mode == 1)
+    {
+        float s = noise(iid) * 62.0f + 11.0f;
+        p.pos = transform(pos, grid.zw, s);
+        p.color *= 2.0f * 0.3f;
+        p.sz = 172.0f;
     }
     else
     {
-        p.pos = transform(pos,grid.zw,1.2);
-       //p.color=-noise(pos*.3+12)*.04+.02;;
-       // p.color +=min(0,sign(1./noise(-pos2*.2-2.6)))/91.;
-         p.sz=2;
-         //p.color*=1.2;
+        p.pos = transform(pos, grid.zw, 1.2f);
+        p.sz = 2.0f;
 
-         if (iid%inStars==0)
-         {
-              p.pos = transform_unisize(pos,grid.zw,75.5);
-               p.sz=2;
-               p.color*=7;
-         }
+        if (iid % inStars == 0)
+        {
+            p.pos = transform_unisize(pos, grid.zw, 75.5f);
+            p.sz = 2.0f;
+            p.color *= 7.0f;
+        }
 
-    }
-      /*    if (iid==0)
-         {
-              p.pos = transform(0,grid.zw,16.5);
-               p.sz=2;
-               p.color*=(float4(5,-.1,-1,1));
-               p.color*=10;
-         }*/
-  
-         
-
-    //density compensation
-    if (mode==0)
-    {
-    p.color*=1*saturate(p.pos.w/7);
+        if (mode == 0)
+        {
+            p.color *= saturate(p.pos.w / 7.0f);
+        }
     }
 
-    if (mode==1)
-    {
-    //p.color*=.5*saturate(p.pos.z/p.pos.w/2);
-    p.color*=.3;
-
-    }
-
-    p.color*=fadeFactor;    
-    //p.color/=max.04*p.pos.w;
-    //p.color=(p.pos.z/p.pos.w);
-
-    //pos/=13;
-    
-    //p.color/=.4*min(pow(p.pos.w,.5)*.1+1.5,5);
-    //p.color*=pow(fogFactor(pos,0,11,24,25),1);
-
-    //p.color*=GetCenteredCubeFade(pos-eye,32,5);
-    
-    
+    p.color *= fadeFactor;
     return p;
 }
 

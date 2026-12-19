@@ -47,75 +47,58 @@ float3 ACESFilm(float3 x)
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
-float3 rotX(float3 pos,float a)
+float3 rotX(float3 pos, float a)
 {
-    float3x3 m =
-    {
-        1, 0,       0,
-        0, cos(a), -sin(a),
-        0, sin(a), cos(a)
-    };
-    pos = mul(pos, m);
-    return pos;
+    float s, c;
+    sincos(a, s, c);
+    return float3(pos.x, pos.y * c + pos.z * s, -pos.y * s + pos.z * c);
 }
 
 float3 rotY(float3 pos, float a)
 {
-    float3x3 m =
-    {
-        cos(a), 0, sin(a),
-        0, 1, 0,
-        -sin(a), 0, cos(a)
-    };
-    pos = mul(pos, m);
-    return pos;
+    float s, c;
+    sincos(a, s, c);
+    return float3(pos.x * c - pos.z * s, pos.y, pos.x * s + pos.z * c);
 }
 
 float3 rotZ(float3 pos, float a)
 {
-    float3x3 m =
-    {
-        cos(a), -sin(a),0,
-        sin(a), cos(a), 0,
-        0, 0, 1
-    };
-    pos = mul(pos, m);
-    return pos;
+    float s, c;
+    sincos(a, s, c);
+    return float3(pos.x * c + pos.y * s, -pos.x * s + pos.y * c, pos.z);
 }
 
-float hash( float n ) {
-        return frac(sin(n)*43758.5453);
-    }
-     
-float noise( float3 x ) {
-    // The noise function returns a value in the range -.5f -> .5f
-    float3 p = floor(x);
-    float3 f = frac(x);
- 
-    f = f*f*(3.0-2.0*f);
-    float n = p.x + p.y*57.0 + 113.0*p.z;
- 
-    float a= lerp(lerp(lerp( hash(n+0.0), hash(n+1.0),f.x),
-           lerp( hash(n+57.0), hash(n+58.0),f.x),f.y),
-           lerp(lerp( hash(n+113.0), hash(n+114.0),f.x),
-           lerp( hash(n+170.0), hash(n+171.0),f.x),f.y),f.z);
-           return a-.5;
+float hash(float n)
+{
+    return frac(sin(n) * 43758.5453);
 }
 
-float noise_u( float3 x ) {
-
+float noise_u(float3 x)
+{
     float3 p = floor(x);
     float3 f = frac(x);
- 
-    f = f*f*(3.0-2.0*f);
-    float n = p.x + p.y*57.0 + 113.0*p.z;
- 
-    float a= lerp(lerp(lerp( hash(n+0.0), hash(n+1.0),f.x),
-           lerp( hash(n+57.0), hash(n+58.0),f.x),f.y),
-           lerp(lerp( hash(n+113.0), hash(n+114.0),f.x),
-           lerp( hash(n+170.0), hash(n+171.0),f.x),f.y),f.z);
-          
-           return a;
+    f = f * f * (3.0 - 2.0 * f);
+    float n = p.x + p.y * 57.0 + 113.0 * p.z;
+
+    float a = lerp(lerp(lerp(hash(n + 0.0), hash(n + 1.0), f.x),
+                        lerp(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
+                   lerp(lerp(hash(n + 113.0), hash(n + 114.0), f.x),
+                        lerp(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
+    return a;
+}
+
+float noise(float3 x)
+{
+    float3 p = floor(x);
+    float3 f = frac(x);
+    f = f * f * (3.0 - 2.0 * f);
+    float n = p.x + p.y * 57.0 + 113.0 * p.z;
+
+    float a = lerp(lerp(lerp(hash(n + 0.0), hash(n + 1.0), f.x),
+                        lerp(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
+                   lerp(lerp(hash(n + 113.0), hash(n + 114.0), f.x),
+                        lerp(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
+    return a - 0.5;
 }
 
 float3 noise3(float3 p)
@@ -199,35 +182,24 @@ float quantize(float x,float q)
     return floor(x*q)/q;
 }
 
-float4 transform(float3 pos,float2 grid, float size)
+float4 transform(float3 pos, float2 grid, float size)
 {
-    float2 uv = grid-.5;
-    float2 scale = float2(proj[0]._m00,proj[0]._m11);
-    float4 posT;
-    posT = mul(float4(pos,1), view[0]);
-        float4 pt = mul(posT, proj[0]);
-        float2 sz = uv*.002*(posT.z/posT.w)*size;
-        sz = uv*size*.1;
-        posT.xy+=sz;
-        posT = mul(posT, proj[0]);
-
-        return posT;
+    float2 uv = grid - 0.5f;
+    float4 posT = mul(float4(pos, 1.0f), view[0]);
+    posT.xy += uv * size * 0.1f;
+    return mul(posT, proj[0]);
 }
 
-float4 transform_unisize(float3 pos,float2 grid,float size)
+float4 transform_unisize(float3 pos, float2 grid, float size)
 {
-    float2 uv = grid-.5;
-    float2 scale = float2(proj[0]._m00,proj[0]._m11);
-    float4 posT;
-    posT = mul(float4(pos,1), view[0]);
-        float4 pt = mul(posT, proj[0]);
-        float2 sz = uv*.002*(posT.z/posT.w)*size;
-
-        sz*=normalize(scale)*2;
-        posT = mul(posT, proj[0]);
-        posT.xy+=sz;
-
-        return posT;
+    float2 uv = grid - 0.5f;
+    float2 scale = float2(proj[0]._m00, proj[0]._m11);
+    float4 posT = mul(float4(pos, 1.0f), view[0]);
+    float2 sz = uv * 0.002f * (posT.z / posT.w) * size;
+    sz *= normalize(scale) * 2.0f;
+    posT = mul(posT, proj[0]);
+    posT.xy += sz;
+    return posT;
 }
 
 
