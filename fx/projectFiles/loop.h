@@ -46,6 +46,7 @@ struct AliveCreation {
 
 #include "enemies/enemySystem.h"
 #include "enemies/enemyRenderer.h"
+#include "weaponSystem.h"
 
 struct inputController_ {
 
@@ -319,10 +320,11 @@ float fov = 110;
 
 struct hero_ : AliveCreation {
 
+	Weapons::WeaponComponent weapons;
 	Object::MeshInstance mesh = Object::MeshInstance();
-	Object::MeshInstance bowMesh = Object::MeshInstance();
-	Object::MeshInstance shieldMesh = Object::MeshInstance();
-	Object::MeshInstance arrowMesh = Object::MeshInstance();
+	//Object::MeshInstance bowMesh = Object::MeshInstance();
+	//Object::MeshInstance shieldMesh = Object::MeshInstance();
+	//Object::MeshInstance arrowMesh = Object::MeshInstance();
 
 	//
 	collision::SphereCollider* collider = []()
@@ -1379,7 +1381,8 @@ struct hero_ : AliveCreation {
 		if (dead)
 			return;
 
-		if (blocking) {
+		//if (blocking) {
+		if (weapons.blocking) {
 			Log("Damage blocked\n");
 			if (invulnerabilityTimer <= 0.0f) {
 				invulnerabilityTimer = 1.0f;
@@ -2371,6 +2374,8 @@ struct hero_ : AliveCreation {
 
 	} pathControl;
 
+
+	/*
 	//std::vector<std::pair<float4, float4>> rays;
 	bool aiming = false;
 	float bowCharge = 0.0f;
@@ -2397,6 +2402,7 @@ struct hero_ : AliveCreation {
 		}
 	};
 	std::vector<arrow> arrows;
+
 
 	void ProcessAttack(float4 camPos, float4 camForward) {
 		dx11::Audio::SetVolume(bowstringVoice, bowCharge);
@@ -2623,6 +2629,8 @@ struct hero_ : AliveCreation {
 				});
 		}
 	}
+
+	*/
 };
 
 hero_ hero;
@@ -4035,6 +4043,7 @@ namespace Loop
 			Precalc();
 		}
 
+		static Weapons::WeaponSystem weaponSystem;
 		static bool loadedSounds = false;
 		if (!loadedSounds) {
 			loadedSounds = true;
@@ -4172,6 +4181,22 @@ namespace Loop
 		{
 			inputController.mouse.isInitialized = false;
 		}
+		if (!uiWasOpen && gameUiCapturesInput && hero.weapons.aiming)
+		{
+			ConstBuf::interp::DeleteExistingTween(fov);
+			fov = hero.weapons.targetFov;
+			hero.mesh.StopAnimation(9);
+			dx11::Audio::SetVolume(hero.weapons.bowstringVoice, 0.0f);
+		}
+		if (gameUiCapturesInput)
+		{
+			deltaTime = 0.0f;
+			hero.weapons.aiming = false;
+			ConstBuf::interp::DeleteExistingTween(hero.weapons.bowCharge);
+			hero.weapons.bowCharge = 0.0f;
+		}
+
+		/*
 		if (!uiWasOpen && gameUiCapturesInput && hero.aiming)
 		{
 			ConstBuf::interp::DeleteExistingTween(fov);
@@ -4186,7 +4211,7 @@ namespace Loop
 			ConstBuf::interp::DeleteExistingTween(hero.bowCharge);
 			hero.bowCharge = 0.0f;
 		}
-
+		*/
 		static HeroRenderPose previousHeroPose = HeroRenderPose::Capture(hero);
 		static HeroRenderPose currentHeroPose = previousHeroPose;
 		static HeroRenderPose renderHeroPose = currentHeroPose;
@@ -4233,11 +4258,24 @@ namespace Loop
 					const int moveInput = (inputController.isForwardPressed() ? 1 : 0) -
 						(inputController.isBackwardPressed() ? 1 : 0);
 
+					weaponSystem.UpdateWeaponSwitch(hero.weapons, hero.mesh, fov);
+					weaponSystem.UpdateDefense(hero.weapons, hero.mesh, inputController.isRMBPressed());
+					weaponSystem.UpdateAttack(
+						hero.weapons, hero.mesh, enemySystem,
+						hero.pos, hero.upVector,
+						V2F(gameCamera.finalCameraEye),
+						V2F(XMVector3Normalize(gameCamera.finalCameraAt - gameCamera.finalCameraEye)),
+						inputController.isLMBPressed(), physicsStep
+					);
+					weaponSystem.UpdateArrows(hero.weapons, enemySystem, physicsStep);
+
+
+					/*
 					hero.ProcessAttack(V2F(gameCamera.finalCameraEye),
 						V2F(XMVector3Normalize(gameCamera.finalCameraAt - gameCamera.finalCameraEye)));
 					hero.ProcessDefense();
 					hero.ProcessArrows(enemySystem, physicsStep);
-
+					*/
 					if (hero.gravity.mode)
 					{
 						hero.ProcessGravity(physicsStep, look);
@@ -4414,9 +4452,9 @@ namespace Loop
 			shieldMeshAsset->LoadGeometry("..//fx//projectFiles//Shield2.glb");
 
 			hero.mesh.Attach(heroMeshAsset);
-			hero.bowMesh.Attach(bowMeshAsset);
-			hero.shieldMesh.Attach(shieldMeshAsset);
-			hero.arrowMesh.Attach(arrowMeshAsset);
+			hero.weapons.bowMesh.Attach(bowMeshAsset);
+			hero.weapons.shieldMesh.Attach(shieldMeshAsset);
+			hero.weapons.arrowMesh.Attach(arrowMeshAsset);
 			levelEnd.mesh.Attach(sphereMeshAsset);
 
 
@@ -4462,8 +4500,8 @@ namespace Loop
 			hero.mesh.playStates[13].speed = 1000.0f;
 			hero.mesh.playStates[13].looped = true;
 
-			hero.bowMesh.playStates[0].looped = true;
-			hero.bowMesh.playStates[0].speed = 0.4f;
+			hero.weapons.bowMesh.playStates[0].looped = true;
+			hero.weapons.bowMesh.playStates[0].speed = 0.4f;
 
 			//enemySystem.ResetRandomOnLines();
 
@@ -4499,7 +4537,7 @@ namespace Loop
 
 			hero.glideVoice = dx11::Audio::Play("Glide", true, 0.0f);
 			hero.idleVoice = dx11::Audio::Play("Character", true, 0.0f);
-			hero.bowstringVoice = dx11::Audio::Play("Bow_bowstring", true, 0.0f);
+			hero.weapons.bowstringVoice = dx11::Audio::Play("Bow_bowstring", true, 0.0f);
 			swarmVoice = dx11::Audio::Play("Swarm", true, 0.0f);
 			musicVoice = dx11::Audio::Play("Music", true, 0.3f);
 
@@ -4585,9 +4623,15 @@ namespace Loop
 				.deltaTime = deltaTime
 				});
 		}
+
+		weaponSystem.Render(hero.weapons, hero.mesh.model, renderHeroPose.position,
+			inputController.mouse.pitch, inputController.mouse.skeletonYaw, deltaTime);
+
+		/*
 		hero.DrawShield(deltaTime, renderHeroPose.position);
 		hero.DrawBow(deltaTime, renderHeroPose.position);
 		hero.DrawArrows(deltaTime);
+		*/
 
 		enemyRenderer.RenderColor(enemySystem, V2F(gameCamera.finalCameraEye), deltaTime);
 
