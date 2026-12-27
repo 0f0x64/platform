@@ -11,6 +11,10 @@ namespace
 
     float distance3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Length(a - b)); }
     float dot3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Dot(a, b)); }
+    float rollStep(XMVECTOR from, XMVECTOR to)
+    {
+        return atan2f(dot3(forward, XMVector3Cross(from, to)), dot3(from, to));
+    }
 
     void rail(int index, XMVECTOR a, XMVECTOR b)
     {
@@ -102,6 +106,8 @@ namespace
         camera.UpdateFollow(0, pose);
         int ticks = 0;
         bool turned = false;
+        bool landed = false;
+        float cameraRate = 0, bodyRate = 0;
         for (int frame = 0; frame < 3 * fps; ++frame)
         {
             bool contact = false;
@@ -141,12 +147,35 @@ namespace
             const auto basis = XMMatrixRotationQuaternion(shown.rotation);
             const auto oldBody = hero.mesh.model.r[1], oldHorizon = camera.finalCameraUp;
             hero.mesh.model = inputController.mouse.getLookMatrix(basis, basis.r[1], 1.f / fps,
-                hero.changeDirSpeed, hero.mesh, contact, hero.speedFactor);
+                hero.changeDirSpeed, hero.mesh, contact, hero.speedFactor, hero.turningInAir, camera.horizon.duration);
             camera.UpdateView(1.f / fps, shown, alpha);
             assert(dot3(camera.GetWorldLookDirection(), forward) > 0.999f);
             assert(dot3(camera.finalCameraUp, oldHorizon) > cosf(DegreesToRadians(420.f / fps)));
             assert(dot3(hero.mesh.model.r[1], oldBody) > cosf(DegreesToRadians(610.f / fps)));
+
+            const float nextCameraRate = rollStep(oldHorizon, camera.finalCameraUp) * fps;
+            const float nextBodyRate = rollStep(oldBody, hero.mesh.model.r[1]) * fps;
+            if (contact && !loseTarget)
+            {
+                // A zero-speed frame at contact used to restart both turns.
+                assert(fabsf(cameraRate) > DegreesToRadians(280));
+                assert(fabsf(bodyRate) > DegreesToRadians(280));
+                assert(fabsf(nextCameraRate - cameraRate) < DegreesToRadians(20));
+                assert(fabsf(nextBodyRate - bodyRate) < DegreesToRadians(20));
+                landed = true;
+            }
+            if (landed)
+            {
+                // No second acceleration, reversal or delayed camera-only finish.
+                assert(fabsf(nextCameraRate) <= fabsf(cameraRate) + 0.001f);
+                assert(fabsf(nextBodyRate) <= fabsf(bodyRate) + 0.001f);
+                assert(nextCameraRate * cameraRate >= -0.0001f && nextBodyRate * bodyRate >= -0.0001f);
+                if (fabsf(nextBodyRate) < 0.001f) assert(distance3(camera.finalCameraUp, -up) < 0.001f);
+            }
+            cameraRate = nextCameraRate;
+            bodyRate = nextBodyRate;
         }
+        assert(loseTarget || landed);
         assert(turned && !hero.gravity.mode && hero.lineIndex == (loseTarget ? 0 : 1));
         assert(dot3(camera.finalCameraUp, up) * (loseTarget ? 1.f : -1.f) > 0.999f);
         assert(hero.speedFactor * hero.speed > 0);

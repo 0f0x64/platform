@@ -57,19 +57,41 @@ struct RailTurn
 	XMVECTOR offset = XMQuaternionIdentity();
 	float elapsed = 0.0f;
 	float duration = 0.0f;
+	float startSlope = 0.0f;
 
-	void Begin(XMVECTOR before, XMVECTOR after, float halfTurnSeconds)
+	void Begin(XMVECTOR before, XMVECTOR after, float halfTurnSeconds,
+		XMVECTOR angularVelocity, float landingDuration = 0.0f)
 	{
 		offset = XMQuaternionNormalize(XMQuaternionMultiply(before, XMQuaternionConjugate(after)));
-		const float angle = 2.0f * acosf(min(fabsf(XMVectorGetW(offset)), 1.0f));
-		firstFrame = true;
+		if (XMVectorGetW(offset) < 0.0f) offset = -offset;
+		const float halfSine = XMVectorGetX(XMVector3Length(offset));
+		const float angle = 2.0f * atan2f(halfSine, XMVectorGetW(offset));
 		duration = max(0.18f, halfTurnSeconds * angle / PI);
 		elapsed = 0.0f;
+		startSlope = 0.0f;
+
+		// Project the last visible angular velocity onto the remaining arc.
+		// The offset goes from target to source, hence the minus sign.
+		const float speed = halfSine > 0.00001f
+			? -XMVectorGetX(XMVector3Dot(angularVelocity, offset)) / halfSine : 0.0f;
+		if (speed > 0.0f)
+		{
+			// Give an ongoing roll enough time to brake. At a normalized
+			// slope of 1.5 the cubic starts with zero acceleration.
+			const float brakeTime = min(0.42f, 1.5f * angle / speed);
+			duration = max(duration, landingDuration > 0.0f ? landingDuration : brakeTime);
+			startSlope = min(3.0f, speed * duration / angle);
+		}
+		firstFrame = startSlope == 0.0f;
 	}
 
 	float Weight() const
 	{
-		return elapsed < duration ? 1.0f - smoothstep(0.0f, duration, elapsed) : 0.0f;
+		if (elapsed >= duration) return 0.0f;
+		// Cubic Hermite with zero terminal speed and no overshoot. With
+		// zero incoming speed this is the usual inverted smoothstep.
+		const float t = elapsed / duration;
+		return (1.0f - t) * (1.0f - t) * (1.0f + (2.0f - startSlope) * t);
 	}
 
 	XMVECTOR Apply(XMVECTOR target) const
@@ -80,7 +102,7 @@ struct RailTurn
 
 	void Advance(float dt)
 	{
-		// The first frame displays the exact pose from before the change.
+		// Only a turn starting from rest should hold its initial pose.
 		if (!firstFrame) elapsed = min(duration, elapsed + clamp(dt, 0.0f, maxFrameTime));
 		firstFrame = false;
 	}
@@ -154,6 +176,7 @@ struct inputController_ {
 
 		float heroRotateAngleAnim = 0;
 		RailTurn railTurn;
+		XMVECTOR airAngularVelocity = XMVectorZero();
 
 		XMMATRIX getLookMatrix(
 			XMMATRIX rowMajorRot,
@@ -162,7 +185,9 @@ struct inputController_ {
 			float heroChangeDirSpeed,
 			Object::MeshInstance& mesh,
 			bool changedRailFrame = false,
-			float forwardInputOnRail = 0.0f)
+			float forwardInputOnRail = 0.0f,
+			bool turningInAir = false,
+			float landingDuration = 0.0f)
 		{
 			static bool animStarted = false;
 			static float yawInner = yaw;
@@ -288,7 +313,8 @@ struct inputController_ {
 				if (changedRailFrame)
 				{
 					const float bank = XMVectorGetX(XMVector3Dot(mesh.model.r[1], result.r[1]));
-					railTurn.Begin(XMQuaternionRotationMatrix(mesh.model), target, bank < 0.0f ? 0.62f : 0.46f);
+					railTurn.Begin(XMQuaternionRotationMatrix(mesh.model), target, bank < 0.0f ? 0.62f : 0.46f,
+						airAngularVelocity, landingDuration);
 				}
 				railTurn.Advance(deltaTime);
 				const XMVECTOR rotation = railTurn.Apply(target);
@@ -298,6 +324,17 @@ struct inputController_ {
 				const XMVECTOR viewHeading = rowMajorRot.r[2] * cosf(yaw) - rowMajorRot.r[0] * sinf(yaw);
 				skeletonYaw = atan2f(-XMVectorGetX(XMVector3Dot(viewHeading, result.r[0])),
 					XMVectorGetX(XMVector3Dot(viewHeading, result.r[2])));
+			}
+			airAngularVelocity = XMVectorZero();
+			if (turningInAir && deltaTime > 0.0f)
+			{
+				// Sample displayed poses so the rate also works between physics ticks.
+				XMVECTOR delta = XMQuaternionMultiply(XMQuaternionRotationMatrix(result),
+					XMQuaternionConjugate(XMQuaternionRotationMatrix(mesh.model)));
+				if (XMVectorGetW(delta) < 0.0f) delta = -delta;
+				const float length = XMVectorGetX(XMVector3Length(delta));
+				if (length > 0.00001f)
+					airAngularVelocity = delta * (2.0f * atan2f(length, XMVectorGetW(delta)) / (length * deltaTime));
 			}
 			mesh.SetLookAtYaw(skeletonYaw);
 			mesh.SetLookAtPitch(pitch);
@@ -1287,6 +1324,7 @@ struct hero_ : AliveCreation {
 			ResetRailStep();
 			cameraFirstFrame = true;
 			inputController.mouse.railTurn = {};
+			inputController.mouse.airAngularVelocity = XMVectorZero();
 			srand(timer::frameBeginTime);
 			firstRun = false;
 			int range = 2;
@@ -2756,6 +2794,7 @@ struct gameCamera_ {
 	RailTurn horizon;
 	float framingOffset = 0.0f;
 	float airRoll = 0.0f;
+	float airRollSpeed = 0.0f;
 
 	// Глобальные координаты камеры
 	XMVECTOR finalCameraEye = XMVectorSet(0.0f, 5.0f, -25.0f, 1.0f);
@@ -2793,7 +2832,8 @@ struct gameCamera_ {
 		// During a jump follow the visible bank only. Never steer the jump
 		// with it. If the target is lost, ease back to the takeoff horizon.
 		const bool approaching = hero.gravity.mode && hero.turningInAir;
-		if (!approaching && airRoll == 0.0f) return;
+		airRollSpeed = 0.0f;
+		if (dt <= 0.0f || (!approaching && airRoll == 0.0f)) return;
 		float delta = -airRoll;
 		if (approaching)
 		{
@@ -2806,7 +2846,9 @@ struct gameCamera_ {
 			delta = atan2f(-x, y);
 		}
 		const float limit = DegreesToRadians(300.0f) * dt;
-		airRoll += clamp(delta * (1.0f - ::std::exp(-20.0f * dt)), -limit, limit);
+		const float rollStep = clamp(delta * (1.0f - ::std::exp(-20.0f * dt)), -limit, limit);
+		airRoll += rollStep;
+		airRollSpeed = rollStep / dt;
 		if (!approaching && fabsf(airRoll) < 0.0001f) airRoll = 0.0f;
 	}
 
@@ -2843,7 +2885,8 @@ struct gameCamera_ {
 
 		// Controls use the new basis immediately. Ease only the visual horizon,
 		// pitch-limit correction and framing, including an unfinished transfer.
-		horizon.Begin(oldView, ViewRotation(smoothedHeroRotQ), 0.66f);
+		horizon.Begin(oldView, ViewRotation(smoothedHeroRotQ), 0.66f, XMVectorSet(0, 0, airRollSpeed, 0));
+		airRollSpeed = 0.0f;
 		framingOffset = oldFraming - FramingWeight();
 	}
 
@@ -2896,7 +2939,7 @@ struct gameCamera_ {
 			smoothedHeroPos = pose.position;
 			smoothedHeroRotQ = pose.rotation;
 			horizon = {};
-			airRoll = 0.0f;
+			airRoll = airRollSpeed = 0.0f;
 			framingOffset = 0.0f;
 			cameraFirstFrame = false;
 		}
@@ -4417,7 +4460,8 @@ namespace Loop
 				crouch.currentTime = (1.0f - renderHeroPose.jumpChargeProgress) * crouch.duration;
 				const XMMATRIX renderBasis = XMMatrixRotationQuaternion(renderHeroPose.rotation);
 				hero.mesh.model = inputController.mouse.getLookMatrix(renderBasis, renderBasis.r[1],
-					deltaTime, hero.changeDirSpeed, hero.mesh, changedRailFrame, hero.speedFactor);
+					deltaTime, hero.changeDirSpeed, hero.mesh, changedRailFrame, hero.speedFactor,
+					hero.turningInAir, gameCamera.horizon.duration);
 			}
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным
