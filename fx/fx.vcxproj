@@ -428,6 +428,8 @@
     <ClInclude Include="tools.h" />
     <ClInclude Include="types.h" />
     <ClInclude Include="utils.h" />
+    <ClInclude Include="weaponSystem.h" />
+    <ClInclude Include="weaponTypes.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
