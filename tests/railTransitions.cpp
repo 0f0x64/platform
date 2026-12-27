@@ -1,0 +1,169 @@
+// From the repository root in a Developer Command Prompt after building Editor_Debug:
+// msbuild fx\fx.vcxproj /t:TestRailTransitions /p:Configuration=Editor_Debug /p:Platform=Win32 /p:ForceImportBeforeCppTargets="%CD%\tests\railTransitions.targets"
+#include "../fx/main.cpp"
+#include <cassert>
+
+namespace
+{
+    constexpr float step = 1.0f / 60;
+    const XMVECTOR up = XMVectorSet(0, 1, 0, 0);
+    const XMVECTOR forward = XMVectorSet(0, 0, 1, 0);
+
+    float distance3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Length(a - b)); }
+    float dot3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Dot(a, b)); }
+
+    void rail(int index, XMVECTOR a, XMVECTOR b)
+    {
+        auto& line = Object::starLineList.line[index];
+        line.pointCount = 2;
+        line.point[0] = V2F(a);
+        line.point[1] = V2F(b);
+        Object::BuildLineAABB(line);
+    }
+
+    // At a corner only the displayed position is rounded. Spend the same
+    // distance on the rails regardless of the ordering of the exit points.
+    void corner(bool reversed)
+    {
+        const auto side = XMVectorSet(1, 0, 0, 0);
+        const auto origin = XMVectorZero();
+        rail(0, -forward * 10, origin);
+        rail(1, reversed ? side * 10 : origin, reversed ? origin : side * 10);
+        hero.lineIndex = 0;
+        hero.pointIndex = 0.99f;
+        hero.speed = 12;
+        hero.lineTangent = forward;
+        hero.railUp = up;
+        hero.ResetRailStep();
+        hero.UpdateHeroOnLine(0);
+        assert(hero.TrySwitchAtCrossing(side, step));
+        hero.UpdateHeroOnLine(step);
+        RailCorner blend;
+        blend.Begin(forward * 12, hero, step);
+        assert(distance3(hero.pos, side * 0.1f) < 0.0001f);
+        auto offset = blend.Offset(step);
+        assert(dot3(offset, forward) > 0 && dot3(offset, side) < 0);
+        for (int i = 0; i < 8; ++i)
+        {
+            assert(distance3(offset, origin) < 0.21f);
+            offset = blend.Offset(step);
+        }
+        assert(XMVector3Equal(offset, origin));
+    }
+
+    void consecutiveTransfers()
+    {
+        gameCamera_ camera;
+        cameraFirstFrame = true;
+        HeroRenderPose pose{XMVectorZero(), XMQuaternionIdentity(), 0, 0, 1, 1};
+        camera.UpdateFollow(0, pose);
+        camera.UpdateView(0, pose, 0);
+        for (auto target : {XMMatrixRotationZ(PI), XMMatrixRotationX(0.9f), XMMatrixRotationX(PI / 2)})
+        {
+            const auto eye = camera.finalCameraEye, horizon = camera.finalCameraUp;
+            Object::heroOnRails = target;
+            pose.rotation = XMQuaternionRotationMatrix(target);
+            camera.PreserveLookAfterCrossing(camera.GetWorldLookDirection());
+            camera.UpdateFollow(step, pose);
+            camera.UpdateView(0.2f, pose, 0);
+            assert(distance3(eye, camera.finalCameraEye) < 0.0001f);
+            assert(distance3(horizon, camera.finalCameraUp) < 0.0001f);
+            camera.UpdateView(step, pose, 0);
+            assert(dot3(horizon, camera.finalCameraUp) > 0.99f);
+            for (int i = 0; i < 6; ++i) camera.UpdateView(step, pose, 0);
+        }
+    }
+
+    void jump(int fps, bool reversed, bool loseTarget)
+    {
+        rail(0, -forward * 100, forward * 100);
+        const auto span = forward * (reversed ? -100.f : 100.f);
+        rail(1, up * 6 - span, up * 6 + span);
+        hero.lineIndex = 0;
+        hero.pointIndex = 0.5f;
+        hero.lineTangent = forward;
+        hero.railUp = up;
+        hero.speed = 5;
+        hero.speedFactor = 1;
+        hero.gravity.speed = 0.88f;
+        hero.jumpStartImpulse = 30.53f;
+        hero.jumpDeAccel = 0.9f;
+        hero.landingCoef = 1;
+        hero.UpdateHeroOnLine(0);
+        inputController.mouse = {};
+        inputController.jumpReleased = true;
+        inputController.releasedJumpDownTime = 0;
+        inputController.jumpKeyUpTime = 600;
+        hero.mesh.model = XMMatrixIdentity();
+        gameCamera_ camera;
+        camera.rotInertion = 10;
+        cameraFirstFrame = true;
+        auto pose = HeroRenderPose::Capture(hero), previous = pose;
+        camera.UpdateFollow(0, pose);
+        int ticks = 0;
+        bool turned = false;
+        for (int frame = 0; frame < 3 * fps; ++frame)
+        {
+            bool contact = false;
+            ticks += 60;
+            while (ticks >= fps)
+            {
+                previous = pose;
+                const auto look = camera.GetWorldLookDirection();
+                hero.ProcessJump(step, 601);
+                if (hero.gravity.mode)
+                {
+                    if (loseTarget && dot3(hero.upVector, up) < 0)
+                        rail(1, up * 100 - span, up * 100 + span);
+                    hero.ProcessGravity(step, look);
+                    if (hero.gravity.mode)
+                    {
+                        hero.OrientHeroTowardsLineInAir(step);
+                        turned |= hero.turningInAir;
+                    }
+                    else
+                    {
+                        assert(hero.turningInAir);
+                        hero.UpdateHeroOnLine(0);
+                        hero.RemapForwardInput(look, forward, up, 1);
+                        camera.PreserveLookAfterCrossing(look);
+                        contact = true;
+                    }
+                }
+                else hero.UpdateHeroOnLine(step);
+                pose = HeroRenderPose::Capture(hero);
+                if (contact) previous.rotation = pose.rotation;
+                camera.UpdateFollow(step, pose);
+                ticks -= fps;
+            }
+            const float alpha = float(ticks) / fps;
+            const auto shown = HeroRenderPose::Interpolate(previous, pose, alpha);
+            const auto basis = XMMatrixRotationQuaternion(shown.rotation);
+            const auto oldBody = hero.mesh.model.r[1], oldHorizon = camera.finalCameraUp;
+            hero.mesh.model = inputController.mouse.getLookMatrix(basis, basis.r[1], 1.f / fps,
+                hero.changeDirSpeed, hero.mesh, contact, hero.speedFactor);
+            camera.UpdateView(1.f / fps, shown, alpha);
+            assert(dot3(camera.GetWorldLookDirection(), forward) > 0.999f);
+            assert(dot3(camera.finalCameraUp, oldHorizon) > cosf(DegreesToRadians(420.f / fps)));
+            assert(dot3(hero.mesh.model.r[1], oldBody) > cosf(DegreesToRadians(610.f / fps)));
+        }
+        assert(turned && !hero.gravity.mode && hero.lineIndex == (loseTarget ? 0 : 1));
+        assert(dot3(camera.finalCameraUp, up) * (loseTarget ? 1.f : -1.f) > 0.999f);
+        assert(hero.speedFactor * hero.speed > 0);
+    }
+}
+
+int main()
+{
+    Object::starLineList.lineCount = 2;
+    hero.mesh.playStates.resize(16);
+    hero.respawnInProgress = hero.gravity.mode = false;
+    consecutiveTransfers();
+    for (bool reversed : {false, true})
+    {
+        corner(reversed);
+        for (int fps : {30, 60, 144})
+            for (bool loseTarget : {false, true}) jump(fps, reversed, loseTarget);
+    }
+    puts("Rail transitions passed");
+}
