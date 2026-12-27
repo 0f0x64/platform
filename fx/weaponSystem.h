@@ -1,5 +1,8 @@
 #pragma once
 #include "weaponTypes.h"
+#include "../collision.h"
+struct AliveCreation;
+#include "../enemies/enemySystem.h"
 
 namespace Weapons {
 

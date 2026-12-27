@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
-#include <string>
+#include "../gApi.h"
+#include "../object.h"
 
 namespace Weapons 
 {

@@ -46,7 +46,7 @@ struct AliveCreation {
 
 #include "enemies/enemySystem.h"
 #include "enemies/enemyRenderer.h"
-#include "weaponSystem.h"
+#include "weapons/weaponSystem.h"
 
 struct inputController_ {
 
