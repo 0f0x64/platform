@@ -3,6 +3,17 @@
 #include <cassert>
 #include <limits>
 
+static double tipLength(const LineGeneration::Segment& segment, bool forward)
+{
+    const auto& p = segment.points;
+    const int first = forward ? static_cast<int>(p.size()) - 1 - segment.endBendPoints : 0;
+    const int count = forward ? segment.endBendPoints : segment.startBendPoints;
+    double length = 0;
+    for (int i = first; i < first + count; ++i)
+        length += std::hypot(p[i + 1].x - p[i].x, p[i + 1].y - p[i].y, p[i + 1].z - p[i].z);
+    return length;
+}
+
 int main()
 {
     using namespace LineGeneration;
@@ -57,6 +68,68 @@ int main()
             checkLaunch(original[1].points[1], original[1].points[0], right.points[1], b);
         }
     }
+
+    // Length is measured along the playable chords. The central curve
+    // stays in place, even with overlapping rails.
+    for (float overlap : {0.f, 3.f})
+    {
+        s.gapOverlap = overlap;
+        s.gapBend = 0.25f;
+        s.endBend = 0.04f;
+        s.gapBendLength = 0;
+        assert(Generate(start, end, s, original));
+        for (float length : {0.5f, 1.1f, 1.75f})
+        {
+            s.gapBendLength = length;
+            assert(Generate(start, end, s, bent));
+            for (int side : {0, 1})
+            {
+                const auto& rail = bent[side];
+                assert(std::abs(tipLength(rail, side == 0) - length) < 0.00002);
+                assert(std::equal(rail.points.begin() + rail.startBendPoints, rail.points.end() - rail.endBendPoints,
+                                  original[side].points.begin() + rail.startBendPoints));
+            }
+        }
+    }
+
+    // Compare the turn relative to its incoming tangent, not the world axes.
+    s.gapOverlap = 0;
+    s.gapBendLength = 1.1f;
+    const auto tipTurn = [&](float endBend, bool atExit)
+    {
+        s.endBend = endBend;
+        assert(Generate(start, end, s, bent));
+        const auto& p = bent.front().points;
+        const auto joint = p.size() - 1 - bent.front().endBendPoints;
+        const auto angle = [&](std::size_t i) { return std::atan2(p[i + 1].z - p[i].z, p[i + 1].x - p[i].x); };
+        assert(std::abs(angle(joint) - angle(joint - 1)) < 0.0001f);
+        return angle(atExit ? p.size() - 2 : joint + 1) - angle(joint);
+    };
+    const auto initialTurn = tipTurn(0.f, false);
+    assert(tipTurn(0.04f, false) < initialTurn);
+    assert(std::abs(tipTurn(0.04f, true) - 0.78539816f) < 0.0001f);
+
+    s.gapBendLength = 100;
+    assert(Generate(start, end, s, bent));
+    assert(bent[0].points.back().x < bent[1].points.front().x);
+    assert(Generate(start, {14, 0, 0}, s, bent));
+    assert(std::abs(tipLength(bent[0], true) - 2.0) < 0.00002);
+    assert(std::abs(tipLength(bent[1], false) - 2.0) < 0.00002);
+    s.gapCount = 0;
+    assert(Generate(start, end, s, bent));
+    assert(!bent[0].endBendPoints && !bent[1].startBendPoints);
+    s.gapCount = 1;
+    s.gapBend = 0;
+    assert(Generate(start, end, s, bent));
+    assert(!bent[0].endBendPoints && !bent[1].startBendPoints);
+    for (float invalid : {-0.1f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+    {
+        s.gapBendLength = invalid;
+        assert(!Generate(start, end, s, bent));
+    }
+    s.gapBendLength = 0;
+    s.endBend = 0;
+    s.gapOverlap = 3;
 
     // A middle segment can have a playable arc on both sides.
     s.segmentCount = 3;

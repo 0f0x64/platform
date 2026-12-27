@@ -35,13 +35,14 @@ namespace LineGeneration
         float minSegmentLength = 1;
         float maxSegmentLength = 1000;
         float overlap = 0;
-        float endBend = 0; // S-shaped bend along the whole segment.
+        float endBend = 0; // S-curve along the segment and easing into/out of each tip.
         int samplesPerSegment = 17;
         std::uint32_t seed = 42;
         // A positive overlap replaces a longitudinal gap with neighboring ends.
         float gapOverlap = 0;
         float gapLateralSeparation = 2;
         float gapBend = 0; // Fraction of a half turn at a gap: 0 = off, 0.5 = 90 degrees, 1 = 180 degrees.
+        float gapBendLength = 0; // Travel distance per tip in world units. Zero selects the original automatic radius.
 
         bool IsValid() const
         {
@@ -53,7 +54,8 @@ namespace LineGeneration
                    overlap >= 0 && overlap < minSegmentLength && std::isfinite(endBend) && endBend >= 0 &&
                    std::isfinite(gapOverlap) && gapOverlap >= 0 && gapOverlap < minSegmentLength &&
                    std::isfinite(gapLateralSeparation) && gapLateralSeparation > 0 &&
-                   std::isfinite(gapBend) && gapBend >= 0 && gapBend <= 1;
+                   std::isfinite(gapBend) && gapBend >= 0 && gapBend <= 1 &&
+                   std::isfinite(gapBendLength) && gapBendLength >= 0;
         }
     };
 
@@ -108,16 +110,31 @@ namespace LineGeneration
         ny /= normalLength;
         nz /= normalLength;
 
-        // Continue the endpoint tangent with a circular arc in the bend plane.
+        const auto sCurve = [](double t) { return 4 * t * (1 - t) * (1 - 2 * t); };
+        // Continue the endpoint tangent in the bend plane.
         // Curl away from the adjacent rail at overlaps and into the opening at gaps.
         const double gapRadius = gapOffset > 0 ? gapOffset : settings.gapLength * 0.25;
         const double sweep = settings.gapBend * 3.141592653589793;
         constexpr int stepsPerHalfTurn = 10;
-        const int steps = static_cast<int>(std::ceil(settings.gapBend * stepsPerHalfTurn));
+        // Easing needs samples on both sides of the midpoint.
+        const int minSteps = settings.endBend > 0 ? 3 : 1;
+        const int steps = sweep > 0 ? (std::max)(minSteps, static_cast<int>(std::ceil(settings.gapBend * stepsPerHalfTurn))) : 0;
         const int bendPoints = steps > 0 ? steps + 1 : 0;
         const double turn = gapOffset > 0 ? -1.0 : 1.0;
-        const double step = steps > 0 ? turn * sweep / steps : 0.0;
-        const auto makeBend = [&](std::vector<Position>& points, int origin, int direction, double radius)
+        // Ease the turn, keeping the entry and exit angles exact. At 1/4 this
+        // becomes smoothstep. Larger values would briefly turn backwards.
+        const double easing = (std::min)(0.25, static_cast<double>(settings.endBend));
+        double angles[stepsPerHalfTurn + 1]{};
+        double reach = 0;
+        for (int i = 0; i < bendPoints; ++i)
+        {
+            const double t = static_cast<double>(i) / steps;
+            angles[i] = turn * sweep * (t - easing * sCurve(t));
+            const double weight = i == 0 || i == steps ? 0.5 : 1.0;
+            // Forward projection in edge lengths bounds how far this tip enters a gap.
+            reach += weight * (std::max)(0.0, std::cos(angles[i]));
+        }
+        const auto makeBend = [&](std::vector<Position>& points, int origin, int direction, double length)
         {
             const auto& endpoint = points[origin];
             const auto& inner = points[origin - direction];
@@ -127,14 +144,21 @@ namespace LineGeneration
             const double along = (x * dx + y * dy + z * dz) / distance;
             const double lateral = x * nx + y * ny + z * nz;
             const double angle = std::atan2(lateral, along);
-            // Intersections of adjacent tangents keep the first and last edges
-            // parallel to the exact entry and launch directions, even for one step.
-            const double halfEdge = radius * std::tan(std::abs(step) * 0.5);
-            double u = 0, v = 0;
-            for (int i = 0; i <= steps; ++i)
+            // The first and last edges are half length. Limit the total extension
+            // on short rails and leave space between opposing tips at open gaps.
+            const double radius = (std::min)(gapRadius, length * 0.25);
+            double edgeLength = 2 * radius * std::tan(sweep / (2 * steps));
+            if (settings.gapBendLength > 0)
             {
-                const double a = angle + i * step;
-                const double edge = i == 0 || i == steps ? halfEdge : 2 * halfEdge;
+                edgeLength = (std::min)(static_cast<double>(settings.gapBendLength), length * 0.5) / steps;
+                if (gapOffset == 0)
+                    edgeLength = (std::min)(edgeLength, settings.gapLength * 0.45 / reach);
+            }
+            double u = 0, v = 0;
+            for (int i = 0; i < bendPoints; ++i)
+            {
+                const double a = angle + angles[i];
+                const double edge = i == 0 || i == steps ? edgeLength * 0.5 : edgeLength;
                 u += edge * std::cos(a) / distance;
                 v += edge * std::sin(a);
                 const int index = origin + direction * (i + 1);
@@ -170,7 +194,7 @@ namespace LineGeneration
             {
                 const double t = static_cast<double>(sampleIndex) / (settings.samplesPerSegment - 1);
                 const double along = (cursor + length * t) / distance;
-                const double bend = settings.endBend * length * 4 * t * (1 - t) * (1 - 2 * t);
+                const double bend = settings.endBend * length * sCurve(t);
                 const double blend = t * t * (3 - 2 * t);
                 const double lateral = bend + startOffset + (endOffset - startOffset) * blend;
                 Position point{static_cast<float>(start.x + dx * along + nx * lateral),
@@ -183,9 +207,8 @@ namespace LineGeneration
 
                 segment.points[first + sampleIndex] = point;
             }
-            const double radius = (std::min)(gapRadius, length * 0.25);
-            if (segment.startBendPoints && !makeBend(segment.points, first, -1, radius)) return false;
-            if (segment.endBendPoints && !makeBend(segment.points, last, 1, radius)) return false;
+            if (segment.startBendPoints && !makeBend(segment.points, first, -1, length)) return false;
+            if (segment.endBendPoints && !makeBend(segment.points, last, 1, length)) return false;
             result.push_back(std::move(segment));
             remainingLength -= length;
             cursor += length;

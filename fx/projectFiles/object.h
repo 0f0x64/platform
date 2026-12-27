@@ -7267,6 +7267,7 @@ namespace Object
 	struct GeminiProgression
 	{
 		float4 starPositions[17]{};
+		LineGeneration::Settings parkourSettings;
 		float4 bossCenter{};
 		float bossRingRadius = 22.0f;
 		int gateLineIndices[3] = { -1, -1, -1 }; // Индексы красных сфер-ворот
@@ -7345,7 +7346,28 @@ namespace Object
 		Log("Gemini: Segment 4 (Boss Ring) unlocked!\n");
 	}
 
-	inline bool BuildGeminiLocation()
+	// Generate the six pairs together so an editor change can replace only the
+	// parkour rails without resetting the gates, bridges or the boss arena.
+	inline bool AppendGeminiParkour(LineGeneration::Settings settings)
+	{
+		const int edges[][2] = { {3,13}, {13,8}, {8,14}, {8,10}, {10,7}, {14,9} };
+		std::vector<LineGeneration::Connection> connections;
+		connections.reserve(std::size(edges));
+		for (const auto& edge : edges)
+		{
+			auto& connection = connections.emplace_back();
+			connection.sourceStarIndex = edge[0] - 1;
+			connection.targetStarIndex = edge[1] - 1;
+			const auto& a = geminiState.starPositions[connection.sourceStarIndex];
+			const auto& b = geminiState.starPositions[connection.targetStarIndex];
+			++settings.seed;
+			if (!LineGeneration::Generate({a.x, a.y, a.z}, {b.x, b.y, b.z}, settings, connection.segments))
+				return false;
+		}
+		return AppendConnections(connections);
+	}
+
+	inline bool BuildGeminiLocation(float gapBendLength = 1.1f)
 	{
 		using namespace StarGeneration;
 
@@ -7390,7 +7412,7 @@ namespace Object
 		stars[15].position.y -= 10.0f; //чтобы звезда не перекрывала босса и жуков
 
 		// Настройки для Сегмента 1: линии с разрывами для прыжков
-		LineGeneration::Settings parkourSettings;
+		auto& parkourSettings = geminiState.parkourSettings;
 		parkourSettings.segmentCount = 2;
 		parkourSettings.gapCount = 1;
 		parkourSettings.gapLength = 5.5f;
@@ -7400,7 +7422,8 @@ namespace Object
 		parkourSettings.endBend = 0.04f;
 		parkourSettings.samplesPerSegment = 17;
 		parkourSettings.seed = SEED;
-		parkourSettings.gapBend = 0.9f;
+		parkourSettings.gapBend = 0.25f; // 45 degrees keeps the takeoff facing across the gap.
+		parkourSettings.gapBendLength = gapBendLength;
 
 		// Настройки для Сегментов 2 и 3: сплошные линии без разрывов для боя и диалога
 		LineGeneration::Settings solidSettings = parkourSettings;
@@ -7410,13 +7433,7 @@ namespace Object
 		starLineList.lineCount = 0;
 
 		// 1. СЕГМЕНТ 1: Старт (3) -> 13 -> 8 -> 14 + тупики (8->10->7 и 14->9)
-		const int seg1Edges[][2] = { {3,13}, {13,8}, {8,14}, {8,10}, {10,7}, {14,9} };
-		for (auto& e : seg1Edges)
-		{
-			parkourSettings.seed++;
-			if (!AppendLineSegments(geminiState.starPositions[e[0] - 1], geminiState.starPositions[e[1] - 1], parkourSettings, float4{ 1.0f, 1.0f, 1.0f, 1.0f }))
-				return false;
-		}
+		if (!AppendGeminiParkour(parkourSettings)) return false;
 
 		// 2. СЕГМЕНТ 2: Боевая арена (12 -> 17 -> 5)
 		const int seg2Edges[][2] = { {12,17}, {17,5} };
@@ -7545,15 +7562,17 @@ namespace Object
 	}
 	*/
 
-	void GenerateLocation()
+	cmd(GenerateLocation, int gapBendLength)
 	{
+		reflect;
+		const float length = (std::max)(in.gapBendLength, 0) / 100.0f;
 		static bool ready = false;
 		static bool attempted = false;
 
 		if (!attempted)
 		{
 			attempted = true;
-			ready = BuildGeminiLocation();
+			ready = BuildGeminiLocation(length);
 
 			if (!ready)
 			{
@@ -7569,6 +7588,20 @@ namespace Object
 
 			Log("GenerateLocation: Gemini world generated\n");
 		}
+#if EditMode
+		else if (ready && length != geminiState.parkourSettings.gapBendLength)
+		{
+			auto settings = geminiState.parkourSettings;
+			settings.gapBendLength = length;
+			const int lineCount = starLineList.lineCount;
+			const int savedLine = currentLine, savedPoint = currentPoint;
+			starLineList.lineCount = 0;
+			if (AppendGeminiParkour(settings)) geminiState.parkourSettings = settings;
+			starLineList.lineCount = lineCount;
+			currentLine = savedLine;
+			currentPoint = savedPoint;
+		}
+#endif
 	}
 
 
@@ -7577,6 +7610,7 @@ namespace Object
 	{
 		currentLine = -1;
 
-		GenerateLocation();
+		// Hundredths of a world unit. Zero restores automatic length.
+		GenerateLocation({ .gapBendLength = 110 });
 	}
 }
