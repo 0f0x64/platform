@@ -242,6 +242,7 @@ pos=lerp(pos,p,saturate(1/pow(distance(pos,pos2),22)/11));
     return pos*5;
 }
 
+/*
 float3 pillar3(uint qid,uint iid,float2 grid,float a, float t, float h)
 {
 
@@ -280,6 +281,71 @@ float3 pillar3(uint qid,uint iid,float2 grid,float a, float t, float h)
 
     return pos;
 }
+*/
+
+float3 pillar3(uint qid, uint iid, float2 grid, float a, float t, float h)
+{
+    int pc = max(basePointsCount - 1, 1);
+
+    // 1. Номер волокна (от 0 до 6)
+    float fiberIndex = float(iid % 7);
+    float num = fiberIndex;
+    float num2 = float(iid % max(particlesCount / 50.0, 1.0));
+
+    // 2. Медленное плавное течение вдоль нити
+    float fiberSpeed = lerp(0.0006, 0.0018, hash(fiberIndex * 13.7 + 5.1));
+    float particleJitter = hash(float(iid) * 0.17) * 0.0003;
+
+    // Для mode == 1 (крупный glow) и mode == 0 (нити) синхронизируем время одинаково
+    float flowShift = time.x * (fiberSpeed + particleJitter);
+    float base01 = iid / (float)particlesCount;
+    float i01 = frac(base01 + flowShift);
+
+    // Позиция частицы на основной кривой
+    float ind = i01 * pc;
+    int idx0 = min(int(ind), pc - 1);
+    float3 pos = lerp(basePoint[idx0].xyz, basePoint[idx0 + 1].xyz, frac(ind));
+
+    // 3. ОРИГИНАЛЬНЫЕ ВОЛОКНА И ЗАВИТКИ (строго без скачков)
+    float3 ofs = pow(noise3(pos / (num + 0.0001) + pos / (num2 + 0.0001)) * 2.0, 3.0) * 2.0;
+
+    float3 denom = noise3(pos * 12.0 + 33.0 * num2 + num);
+    denom = sign(denom) * max(abs(denom), 0.2);
+    ofs += ofs / denom / 51.0;
+
+    float3 slowDrift = noise3(pos * 0.35 + time.x * 0.02) * 0.18;
+
+    ofs = rotZ(ofs, num2 / 3222.0);
+    ofs = rotZ(ofs, i01 * 22.0);
+
+    float edgeFade = smoothstep(0.0, 0.03, i01) * smoothstep(1.0, 0.97, i01);
+    pos += (ofs + slowDrift) * edgeFade;
+
+    // 4. ПЛАВНОЕ И ЗАМЕТНОЕ УПЛОТНЕНИЕ ПОД НОГАМИ ПЕРСОНАЖА (без дискретных шагов!)
+    // Считаем расстояние от текущей частицы прямо до героя в мире
+    float3 toHero = heroPosition.xyz - pos;
+    float distToHero = length(toHero);
+
+    // Радиус влияния вокруг персонажа (например, 14 единиц)
+    float influenceRadius = 14.0;
+    float proximity = saturate(1.0 - distToHero / influenceRadius);
+    // Плавный колокол: максимум вблизи героя, 0 на границе радиуса
+    float pullStrength = proximity * proximity * (3.0 - 2.0 * proximity);
+
+    // Стягиваем соседние частицы вдоль самой нити к точке под ногами героя,
+    // при этом немного прижимая их к центру линии (чтобы под ногами был плотный жгут)
+    float3 tangent = normalize(basePoint[idx0 + 1].xyz - basePoint[idx0].xyz + float3(0.0001, 0.0, 0.0));
+    float alongProj = dot(toHero, tangent); // насколько частица спереди/сзади от героя вдоль рельсы
+
+    // Сдвигаем частицы вдоль нити ближе к ногам героя (0.65 = сильное заметное сгущение)
+    pos += tangent * (alongProj * 0.65 * pullStrength);
+    // И немного подтягиваем поперёк к центру рельсы (убираем лишнюю пушистость прямо под стопами)
+    float3 perpOfs = toHero - tangent * alongProj;
+    pos += perpOfs * (0.35 * pullStrength);
+
+    return pos;
+}
+
 
 float3 safe_frac_centered(float3 v)
 {
