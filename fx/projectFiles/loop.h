@@ -288,6 +288,11 @@ struct inputController_ {
 		return GetAsyncKeyState('A');
 	}
 
+	bool isShiftPressed()
+	{
+		return GetAsyncKeyState(VK_LSHIFT);
+	}
+
 	bool isLMBPressed()
 	{
 		return GetAsyncKeyState(VK_LBUTTON);
@@ -435,8 +440,122 @@ struct hero_ : AliveCreation {
 	XMVECTOR jumpAlongVelocity = XMVectorZero();
 	XMVECTOR jumpUp = { 0.0f, 1.0f, 0.0f, 0.0f };
 
+	bool isDashing = false;
+	bool prevIsDashing = false;
+	float dashLineAccel = 30.0f;
+	float dashSlowing = dashLineAccel * 2.0f;
+	float dashAirAcces = 20.0f;
+	bool airDashCharge = true;
+
 	bool firstRun = true;
 	bool respawnInProgress = true;
+
+
+	void ProcessDash(XMVECTOR camForward, XMVECTOR camUp)
+	{
+		isDashing = inputController.isShiftPressed();
+
+		if (!isDashing && prevIsDashing) {
+			XMVECTOR dashVector = XMVectorZero();
+
+			if (!gravity.mode) {
+				bool sideButtonPressed = false;
+
+				if (inputController.isRightPressed())
+				{
+					dashVector = rightVector * sign(speedFactor);
+					sideButtonPressed = true;
+				}
+				else if (inputController.isLeftPressed())
+				{
+					dashVector = -rightVector * sign(speedFactor);
+					sideButtonPressed = true;
+				}
+
+				if (sideButtonPressed) {
+					if (inputController.isForwardPressed() && sign(speed) == -1.0f * sign(speedFactor))
+					{
+						dashVector += forwardVector * sign(speedFactor);
+					}
+					else if (inputController.isBackwardPressed() && sign(speed) == sign(speedFactor))
+					{
+						dashVector -= forwardVector * sign(speedFactor);
+					}
+					else {
+						dashVector += forwardVector * sign(speed);
+					}
+
+					if (XMVectorGetX(XMVector3LengthSq(dashVector)) > RailGeometryEpsilonSq)
+						dashVector = XMVector3Normalize(dashVector);
+
+					ResetRailStep();
+					jump = true;
+					jumpSourceLine = lineIndex;
+					landingUpLine = -1;
+					railEndBraking = false;
+					gravity.mode = true;
+					gravity.progress = 0.0f;
+					axisAngleSpeed = 0.0f;
+					departureVelocity = XMVectorZero();
+
+					jumpUp = upVector;
+					jumpAlongVelocity = dashVector * dashAirAcces;
+				}
+				else {
+					if (inputController.isForwardPressed())
+					{
+						speed = dashLineAccel * sign(speedFactor);
+					}
+					else if (inputController.isBackwardPressed())
+					{
+						speed = -dashLineAccel * sign(speedFactor);
+					}
+				}
+			}
+			else if (airDashCharge) {
+				airDashCharge = false;
+
+				const XMVECTOR forwardDir = XMVector3Normalize(camForward);
+				const XMVECTOR rightDir = XMVector3Normalize(XMVector3Cross(camUp, forwardDir));
+
+				if (inputController.isRightPressed())
+				{
+					dashVector = rightDir;
+				}
+				else if (inputController.isLeftPressed())
+				{
+					dashVector = -rightDir;
+				}
+
+				if (inputController.isForwardPressed())
+				{
+					dashVector += forwardDir;
+				}
+				else if (inputController.isBackwardPressed())
+				{
+					dashVector -= forwardDir;
+				}
+
+				if (XMVectorGetX(XMVector3LengthSq(dashVector)) > RailGeometryEpsilonSq)
+					dashVector = XMVector3Normalize(dashVector);
+
+				ResetRailStep();
+				jump = true;
+				jumpSourceLine = lineIndex;
+				landingUpLine = -1;
+				railEndBraking = false;
+				gravity.mode = true;
+				gravity.progress = 0.0f;
+				axisAngleSpeed = 0.0f;
+
+				jumpUp = upVector;
+				jumpAlongVelocity = dashVector * dashAirAcces;
+			}
+		}
+
+		prevIsDashing = isDashing;
+	}
+
 
 	static XMVECTOR ProjectRailUp(XMVECTOR up, XMVECTOR tangent)
 	{
@@ -1151,6 +1270,8 @@ struct hero_ : AliveCreation {
 			landingTimer = 0;
 		}
 		else {
+			airDashCharge = true;
+
 			if (mesh.playStates[5].isPlaying) {
 				dx11::Audio::Play("Landing");
 			}
@@ -1240,6 +1361,10 @@ struct hero_ : AliveCreation {
 			jumpChargeProgress = 1.0f;
 			axisAngleSpeed = 0.0f;
 			gravity.acceleratedT = 0.0f;
+
+			isDashing = false;
+			prevIsDashing = false;
+			airDashCharge = true;
 
 			ResetRailStep();
 			cameraFirstFrame = true;
@@ -1638,49 +1763,51 @@ struct hero_ : AliveCreation {
 		bool pressingMove = false;
 
 		// TODO При нажатии кнопки вперед, а потом при развороте больше одного раза звук торможения больше не проигрывается
-		if (inputController.isForwardPressed())
-		{
-			// Плавный разгон вперед с учетом знака камеры
-			if (sign(speed) == -1.0f * sign(speedFactor) && fabsf(speed) > 0.2f)
+		if (!isDashing) {
+			if (inputController.isForwardPressed())
 			{
-				float dt = deltaTime / (1. / 6.);
-				speed *= pow(autoBrake, dt);
+				// Плавный разгон вперед с учетом знака камеры
+				if (sign(speed) == -1.0f * sign(speedFactor) && fabsf(speed) > 0.2f)
+				{
+					float dt = deltaTime / (1. / 6.);
+					speed *= pow(autoBrake, dt);
 
-				if (!brakingSound) {
-					brakingSound = true;
-					dx11::Audio::Play("Braking", false, 0.5f);
+					if (!brakingSound) {
+						brakingSound = true;
+						dx11::Audio::Play("Braking", false, 0.5f);
+					}
+					mesh.PlayAnimation(6);
 				}
-				mesh.PlayAnimation(6);
-			}
-			else {
-				speed += accel * sign(speedFactor) * deltaTime;
+				else {
+					speed += accel * sign(speedFactor) * deltaTime;
 
-				mesh.StopAnimation(6);
-			}
+					mesh.StopAnimation(6);
+				}
 
-			pressingMove = true;
-		}
-		if (inputController.isBackwardPressed())
-		{
-			// Плавный разгон назад с учетом знака камеры
-			if (sign(speed) == sign(speedFactor) && fabsf(speed) > 0.2f)
+				pressingMove = true;
+			}
+			if (inputController.isBackwardPressed())
 			{
-				float dt = deltaTime / (1. / 6.);
-				speed *= pow(autoBrake, dt);
+				// Плавный разгон назад с учетом знака камеры
+				if (sign(speed) == sign(speedFactor) && fabsf(speed) > 0.2f)
+				{
+					float dt = deltaTime / (1. / 6.);
+					speed *= pow(autoBrake, dt);
 
-				if (!brakingSound) {
-					brakingSound = true;
-					dx11::Audio::Play("Braking", false, 0.5f);
+					if (!brakingSound) {
+						brakingSound = true;
+						dx11::Audio::Play("Braking", false, 0.5f);
+					}
+					mesh.PlayAnimation(6);
 				}
-				mesh.PlayAnimation(6);
-			}
-			else {
-				speed -= accel * sign(speedFactor) * deltaTime;
+				else {
+					speed -= accel * sign(speedFactor) * deltaTime;
 
-				mesh.StopAnimation(6);
-			}
+					mesh.StopAnimation(6);
+				}
 
-			pressingMove = true;
+				pressingMove = true;
+			}
 		}
 
 		// Если ни одна кнопка движения не нажата — плавно тормозим (автобрейк)
@@ -1719,9 +1846,12 @@ struct hero_ : AliveCreation {
 			clip.currentTime = (1 - fabsf(speed) / maxSpeed) * clip.duration;
 		}
 
-		// Жесткий зажим скорости в максимальные рамки
-		speed = clamp(speed, -maxSpeed, maxSpeed);
+		// Мягкий зажим скорости в максимальные рамки
 		float absSpeed = fabsf(speed);
+		if (absSpeed > maxSpeed) {
+			speed = max(maxSpeed, absSpeed - dashSlowing * deltaTime) * sign(speed);
+			absSpeed = fabsf(speed);
+		}
 
 		if (mesh.playStates[8].isPlaying || mesh.playStates[2].isPlaying) {
 			dx11::Audio::SetVolume(glideVoice, absSpeed / maxSpeed);
@@ -1769,6 +1899,8 @@ struct hero_ : AliveCreation {
 
 	void ProcessAxisRotation(float deltaTime)
 	{
+		if (isDashing) return;
+
 		bool pressingRotation = false;
 		if (inputController.isLeftPressed())
 		{
@@ -4227,6 +4359,7 @@ namespace Loop
 					if (!hero.gravity.mode) hero.UpdateForwardInput(look);
 					const XMVECTOR oldForwardInput = hero.lineTangent * sign(hero.speedFactor);
 					const XMVECTOR oldUp = hero.upVector;
+					hero.ProcessDash(look, gameCamera.finalCameraUp);
 					hero.ProcessMove(physicsStep);
 					const DWORD stepTime = frameTime - (DWORD)roundf((accumulator - physicsStep) * 1000.0f);
 					hero.ProcessJump(physicsStep, stepTime);
