@@ -7367,7 +7367,7 @@ namespace Object
 		return AppendConnections(connections);
 	}
 
-	inline bool BuildGeminiLocation(float gapBendLength = 1.1f)
+	inline bool BuildGeminiLocation(float gapBendLength = 0.0f)
 	{
 		using namespace StarGeneration;
 
@@ -7422,7 +7422,7 @@ namespace Object
 		parkourSettings.endBend = 0.04f;
 		parkourSettings.samplesPerSegment = 17;
 		parkourSettings.seed = SEED;
-		parkourSettings.gapBend = 0.25f; // 45 degrees keeps the takeoff facing across the gap.
+		parkourSettings.gapBend = 0.9f; // Keep the 162-degree turn and launch along the tip.
 		parkourSettings.gapBendLength = gapBendLength;
 
 		// Настройки для Сегментов 2 и 3: сплошные линии без разрывов для боя и диалога
@@ -7611,6 +7611,6 @@ namespace Object
 		currentLine = -1;
 
 		// Hundredths of a world unit. Zero restores automatic length.
-		GenerateLocation({ .gapBendLength = 110 });
+		GenerateLocation({ .gapBendLength = 0 });
 	}
 }

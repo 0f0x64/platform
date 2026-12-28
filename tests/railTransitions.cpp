@@ -55,6 +55,44 @@ namespace
         assert(XMVector3Equal(offset, origin));
     }
 
+    // Riding off a curled tip without jumping must preserve the direction
+    // of the last edge, even when it points back towards the approach.
+    void geminiRunOff()
+    {
+        Object::initPatches(0);
+        assert(Object::starLineList.lineCount >= 12);
+        assert(Object::geminiState.parkourSettings.gapBendLength == 0.f);
+        for (int i = 0; i < 12; ++i)
+        {
+            const auto& line = Object::starLineList.line[i];
+            const int dir = i % 2 == 0 ? 1 : -1;
+            const int tip = dir > 0 ? line.pointCount - 1 : 0;
+            const int count = dir > 0 ? line.endBendPoints : line.startBendPoints;
+            assert(count > 1);
+            const int joint = tip - dir * count;
+            const auto at = [&](int j) { return F2V(line.point[j]); };
+            const auto entry = XMVector3Normalize(at(joint + dir) - at(joint));
+            const auto exit = XMVector3Normalize(at(tip) - at(tip - dir));
+            assert(fabsf(dot3(entry, exit) - cosf(DegreesToRadians(162))) < 0.001f);
+
+            hero.ResetRailStep();
+            hero.gravity.mode = hero.railEndFlight = hero.fellOffLine = false;
+            hero.lineIndex = i;
+            hero.pointIndex = float(joint);
+            hero.maxSpeed = 19.25f;
+            hero.speed = 10.f * dir;
+            hero.speedFactor = float(dir);
+            hero.railUp = up;
+            hero.lineTangent = entry * float(dir);
+            hero.UpdateHeroOnLine(0);
+            for (int tick = 0; tick < 60 && !hero.gravity.mode; ++tick)
+                hero.UpdateHeroOnLine(step);
+            assert(hero.fellOffLine && hero.railEndFlight && hero.railEndTargetLine < 0);
+            assert(distance3(hero.departureVelocity, exit * 10.f) < 0.001f);
+            assert(dot3(hero.pos - at(tip), exit) >= -0.0001f);
+        }
+    }
+
     void consecutiveTransfers()
     {
         gameCamera_ camera;
@@ -194,5 +232,6 @@ int main()
         for (int fps : {30, 60, 144})
             for (bool loseTarget : {false, true}) jump(fps, reversed, loseTarget);
     }
+    geminiRunOff();
     puts("Rail transitions passed");
 }
