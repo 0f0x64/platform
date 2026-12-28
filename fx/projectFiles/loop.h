@@ -110,6 +110,75 @@ struct RailTurn
 	}
 };
 
+// The crossing remains selectable until the actual contact tick. Round the
+// visible path on both sides of the node, including the camera's follow target.
+struct RailCorner
+{
+	XMVECTOR bend = XMVectorZero();
+	XMVECTOR offset = XMVectorZero();
+	XMVECTOR releasedOffset = XMVectorZero();
+	float release = 0.0f;
+	float radius = 0.0f;
+	float distance = 0.0f;
+	float travelSpeed = 0.0f;
+	XMVECTOR outward = XMVectorZero();
+	XMVECTOR exitUp = XMVectorZero();
+	bool backward = false;
+	bool approaching = false;
+	bool aimed = false;
+
+	void Cancel()
+	{
+		// Keep the current position when changing the exit or releasing W.
+		// Ease the unused displacement back into the new path.
+		releasedOffset = offset;
+		release = 1.0f;
+		radius = 0.0f;
+	}
+
+	void Aim(XMVECTOR incoming, XMVECTOR outgoing, XMVECTOR up, float ahead, float extent, float speed)
+	{
+		const XMVECTOR turn = outgoing - incoming;
+		if (ahead < 0.0f || ahead > extent || XMVectorGetX(XMVector3LengthSq(turn)) < 0.000001f) return;
+		// If the player chooses a different exit late, use only the room
+		// still available. Never teleport to the midpoint of a full curve.
+		if (!approaching || XMVectorGetX(XMVector3LengthSq(turn - bend)) > 0.01f)
+		{
+			if (radius > 0.0f) Cancel();
+			radius = ahead;
+		}
+		outward = outgoing;
+		exitUp = up;
+		bend = turn;
+		travelSpeed = speed;
+		distance = -ahead;
+		aimed = true;
+	}
+
+	XMVECTOR Offset(float step)
+	{
+		if (approaching && !aimed) Cancel();
+		aimed = false;
+		if (radius > 0.0f) distance += travelSpeed * step;
+		if (distance >= radius) radius = 0.0f;
+		approaching = distance < -0.001f && radius > 0.0f;
+		offset = XMVectorZero();
+		if (radius > 0.0f)
+		{
+			// Quadratic Bezier with the crossing as control point. Its
+			// endpoint velocities match both rails; neither axis overshoots.
+			const float remaining = radius - fabsf(distance);
+			offset = bend * (remaining * remaining / (4.0f * radius));
+		}
+		if (release > 0.0f)
+		{
+			release = max(0.0f, release - step / 0.14f);
+			offset += releasedOffset * (release * release * (3.0f - 2.0f * release));
+		}
+		return offset;
+	}
+};
+
 struct inputController_ {
 
 	struct {
@@ -178,6 +247,7 @@ struct inputController_ {
 
 		float heroRotateAngleAnim = 0;
 		RailTurn railTurn;
+		XMVECTOR anticipatedFacing = XMVectorZero();
 		XMVECTOR airAngularVelocity = XMVectorZero();
 
 		XMMATRIX getLookMatrix(
@@ -189,7 +259,8 @@ struct inputController_ {
 			bool changedRailFrame = false,
 			float forwardInputOnRail = 0.0f,
 			bool turningInAir = false,
-			float landingDuration = 0.0f)
+			float landingDuration = 0.0f,
+			const RailCorner* corner = nullptr)
 		{
 			static bool animStarted = false;
 			static float yawInner = yaw;
@@ -309,14 +380,36 @@ struct inputController_ {
 			XMMATRIX reverseRot = XMMatrixRotationAxis(HeroRealUp, lastTargetA);
 
 			XMMATRIX result = XMMatrixMultiply(rowMajorRot, reverseRot);
-			if (changedRailFrame || railTurn.elapsed < railTurn.duration)
+			// Start the body turn with the visible arc, without rotating the
+			// camera or committing the branch early. At the node the new frame
+			// already points at this exit, so continue the same turn.
+			const bool steering = corner && corner->approaching;
+			if (steering)
+			{
+				result.r[1] = corner->exitUp;
+				result.r[2] = corner->backward ? -corner->outward : corner->outward;
+				result.r[0] = XMVector3Cross(result.r[1], result.r[2]);
+			}
+			bool startTurn = changedRailFrame;
+			if (steering || !XMVector3Equal(anticipatedFacing, XMVectorZero()))
+				startTurn = XMVectorGetX(XMVector3Dot(anticipatedFacing, result.r[2])) < 0.9999f;
+			anticipatedFacing = steering ? result.r[2] : XMVectorZero();
+			if (startTurn || steering || railTurn.elapsed < railTurn.duration)
 			{
 				const XMVECTOR target = XMQuaternionNormalize(XMQuaternionRotationMatrix(result));
-				if (changedRailFrame)
+				if (startTurn)
 				{
 					const float bank = XMVectorGetX(XMVector3Dot(mesh.model.r[1], result.r[1]));
 					railTurn.Begin(XMQuaternionRotationMatrix(mesh.model), target, bank < 0.0f ? 0.62f : 0.46f,
 						airAngularVelocity, landingDuration);
+					if (steering)
+					{
+						const float toCenter = corner->radius / corner->travelSpeed;
+						railTurn.duration = clamp(2.0f * toCenter, 0.15f, 0.24f);
+						// At high speed the visible arc may be shorter than the
+						// minimum body turn. Center it without a large first step.
+						railTurn.elapsed = clamp(0.5f * railTurn.duration - toCenter, 0.0f, 0.012f);
+					}
 				}
 				railTurn.Advance(deltaTime);
 				const XMVECTOR rotation = railTurn.Apply(target);
@@ -2135,7 +2228,7 @@ struct hero_ : AliveCreation {
 			along * along >= minAlignment * minAlignment * lengthProductSq;
 	}
 
-	bool TrySwitchAtCrossing(XMVECTOR travelLook, float deltaTime)
+	bool TrySwitchAtCrossing(XMVECTOR travelLook, float deltaTime, RailCorner* corner = nullptr)
 	{
 		if (lineIndex < 0 || lineIndex >= Object::starLineList.lineCount) return false;
 		const auto& source = Object::starLineList.line[lineIndex];
@@ -2146,6 +2239,12 @@ struct hero_ : AliveCreation {
 		const float contactRadius = GetRailContactRadius();
 		const float reach = min(junctionRadius, contactRadius + fabsf(speed) * deltaTime);
 		const float reachSq = reach * reach;
+		// Look farther only to anticipate the visible bend. A distant exit
+		// must never compete with a reachable one or start a transfer.
+		const float travelSpeed = fabsf(speed);
+		const float extent = corner && travelSpeed > 0.2f ? min(contactRadius * 2.0f, travelSpeed * 0.12f) : 0.0f;
+		const float scan = max(reach, extent);
+		const float scanSq = scan * scan;
 
 		const int current = clamp((int)floorf(pointIndex), 0, source.pointCount - 2);
 		const XMVECTOR origin = XMVectorLerp(F2V(source.point[current]), F2V(source.point[current + 1]),
@@ -2174,26 +2273,39 @@ struct hero_ : AliveCreation {
 		while (last < source.pointCount - 2 && XMVectorGetX(XMVector3LengthSq(F2V(source.point[last + 1]) - origin)) < reachSq)
 			++last;
 
-		float bestAlignment = -1.0f;
-		float bestDistanceSq = 0.0f;
-		float bestStraightness = 1.0f;
-		float targetSign = 1.0f;
-		int targetLine = -1;
-		float targetPoint = 0.0f;
-		XMVECTOR targetPosition = XMVectorZero();
+		int scanFirst = first, scanLast = last;
+		while (scanFirst > 0 && XMVectorGetX(XMVector3LengthSq(F2V(source.point[scanFirst]) - origin)) < scanSq)
+			--scanFirst;
+		while (scanLast < source.pointCount - 2 && XMVectorGetX(XMVector3LengthSq(F2V(source.point[scanLast + 1]) - origin)) < scanSq)
+			++scanLast;
+
+		constexpr float positionTolerance = 0.001f;
+		struct Exit
+		{
+			float alignment = -1.0f;
+			float distanceSq = 0.0f;
+			float straightness = 1.0f;
+			bool intersects = false;
+			float direction = 1.0f;
+			int line = -1;
+			float point = 0.0f;
+			XMVECTOR position = XMVectorZero();
+			XMVECTOR outward = XMVectorZero();
+		} selected, preview;
 
 		const NearbyRailEnd node = GetNearbyRailEnd(origin);
 		const bool nearEnd = node.distanceSq >= 0.0f && node.distanceSq <= reachSq;
-		const int crossingLineCount = nearEnd || currentAlignment < 1.0f - RailGeometryEpsilon
+		const bool nearCrossing = nearEnd || currentAlignment < 1.0f - RailGeometryEpsilon;
+		const int crossingLineCount = nearCrossing || (node.distanceSq >= 0.0f && node.distanceSq <= scanSq)
 			? Object::starLineList.lineCount : 0;
 		for (int i = 0; i < crossingLineCount; ++i)
 		{
 			if (i == lineIndex) continue;
 			const auto& line = Object::starLineList.line[i];
 			if (line.aabbValid &&
-				(XMVectorGetX(origin) < line.aabbMin.x - reach || XMVectorGetX(origin) > line.aabbMax.x + reach ||
-					XMVectorGetY(origin) < line.aabbMin.y - reach || XMVectorGetY(origin) > line.aabbMax.y + reach ||
-					XMVectorGetZ(origin) < line.aabbMin.z - reach || XMVectorGetZ(origin) > line.aabbMax.z + reach))
+				(XMVectorGetX(origin) < line.aabbMin.x - scan || XMVectorGetX(origin) > line.aabbMax.x + scan ||
+					XMVectorGetY(origin) < line.aabbMin.y - scan || XMVectorGetY(origin) > line.aabbMax.y + scan ||
+					XMVectorGetZ(origin) < line.aabbMin.z - scan || XMVectorGetZ(origin) > line.aabbMax.z + scan))
 				continue;
 
 			const int endpoint = node.SharedEndpoint(line);
@@ -2201,25 +2313,28 @@ struct hero_ : AliveCreation {
 			{
 				// Compare actual exits, including the path back along the incoming line.
 				// The incoming line has no forward continuation beyond the node.
-				if (!nearEnd) continue;
+				if (node.distanceSq > scanSq) continue;
+				Exit& best = nearEnd ? selected : preview;
 				XMVECTOR point, tangent;
 				if (!GetRailEnd(i, endpoint != 0, point, tangent)) continue;
 				const float direction = endpoint == 0 ? 1.0f : -1.0f;
 				const XMVECTOR outward = tangent * direction;
 				const float alignment = XMVectorGetX(XMVector3Dot(lookDirection, outward));
 				const float back = -XMVectorGetX(XMVector3Dot(lookDirection, node.incoming));
-				if (alignment <= back + RailTargetScoreTolerance || alignment < bestAlignment - RailGeometryEpsilon ||
+				if (alignment <= back + RailTargetScoreTolerance || alignment < best.alignment - RailGeometryEpsilon ||
 					!AimingAlongRail(lookDirection, outward, alignment)) continue;
 				// Rank every exit by angle. Only an exact tie favors the turn over going straight.
 				const float straightness = fabsf(XMVectorGetX(XMVector3Dot(outward, node.incoming)));
-				if (fabsf(alignment - bestAlignment) <= RailGeometryEpsilon && straightness >= bestStraightness) continue;
-				bestStraightness = straightness;
-				bestAlignment = alignment;
-				bestDistanceSq = node.distanceSq;
-				targetLine = i;
-				targetPoint = (float)endpoint;
-				targetPosition = point;
-				targetSign = direction;
+				if (fabsf(alignment - best.alignment) <= RailGeometryEpsilon && straightness >= best.straightness) continue;
+				best.straightness = straightness;
+				best.alignment = alignment;
+				best.distanceSq = node.distanceSq;
+				best.line = i;
+				best.point = (float)endpoint;
+				best.position = point;
+				best.direction = direction;
+				best.outward = outward;
+				best.intersects = true;
 				continue;
 			}
 
@@ -2230,14 +2345,14 @@ struct hero_ : AliveCreation {
 				const float lengthSq = XMVectorGetX(XMVector3LengthSq(segment));
 				if (lengthSq < RailGeometryEpsilonSq) continue;
 				const float nearFraction = clamp(XMVectorGetX(XMVector3Dot(origin - start, segment)) / lengthSq, 0.0f, 1.0f);
-				if (XMVectorGetX(XMVector3LengthSq(start + segment * nearFraction - origin)) > reachSq) continue;
+				if (XMVectorGetX(XMVector3LengthSq(start + segment * nearFraction - origin)) > scanSq) continue;
 				const XMVECTOR tangent = segment / sqrtf(lengthSq);
 				const float lookAlong = XMVectorGetX(XMVector3Dot(lookDirection, tangent));
 				const float alignment = fabsf(lookAlong);
-				if (alignment < currentAlignment - RailGeometryEpsilon ||
+				if (!nearCrossing || alignment < currentAlignment - RailGeometryEpsilon ||
 					!AimingAlongRail(lookDirection, tangent * sign(lookAlong), alignment)) continue;
 
-				for (int k = first; k <= last; ++k)
+				for (int k = scanFirst; k <= scanLast; ++k)
 				{
 					const XMVECTOR sourceStart = F2V(source.point[k]);
 					const XMVECTOR sourceSpan = F2V(source.point[k + 1]) - sourceStart;
@@ -2254,37 +2369,52 @@ struct hero_ : AliveCreation {
 					const float separationSq = XMVectorGetX(XMVector3LengthSq(projected - sourcePoint));
 					const float distanceSq = XMVectorGetX(XMVector3LengthSq(projected - origin));
 					const float sourceDistanceSq = XMVectorGetX(XMVector3LengthSq(sourcePoint - origin));
-					if (separationSq > contactRadius * contactRadius || distanceSq > reachSq || sourceDistanceSq > reachSq) continue;
+					if (separationSq > contactRadius * contactRadius || distanceSq > scanSq || sourceDistanceSq > scanSq) continue;
 
 					if ((j == 0 && fraction <= RailGeometryEpsilon && lookAlong < 0.0f) ||
 						(j + 2 == line.pointCount && fraction >= 1.0f - RailGeometryEpsilon && lookAlong > 0.0f)) continue;
 					const float ahead = XMVectorGetX(XMVector3Dot(sourcePoint - origin, sourceTangent)) * sign(speed);
 					if (ahead < -contactRadius) continue;
 
+					const bool reachable = k >= first && k <= last && distanceSq <= reachSq && sourceDistanceSq <= reachSq;
+					Exit& best = reachable ? selected : preview;
 					const float scoreDistanceSq = distanceSq + separationSq;
-					if (alignment < bestAlignment - RailGeometryEpsilon ||
-						(fabsf(alignment - bestAlignment) <= RailGeometryEpsilon && scoreDistanceSq >= bestDistanceSq)) continue;
-					bestStraightness = fabsf(XMVectorGetX(XMVector3Dot(tangent, sourceTangent)));
-					bestAlignment = alignment;
-					bestDistanceSq = scoreDistanceSq;
-					targetSign = sign(lookAlong);
-					targetLine = i;
-					targetPoint = (float)j + fraction;
-					targetPosition = projected;
+					if (alignment < best.alignment - RailGeometryEpsilon ||
+						(fabsf(alignment - best.alignment) <= RailGeometryEpsilon && scoreDistanceSq >= best.distanceSq)) continue;
+					best.straightness = fabsf(XMVectorGetX(XMVector3Dot(tangent, sourceTangent)));
+					best.alignment = alignment;
+					best.distanceSq = scoreDistanceSq;
+					best.direction = sign(lookAlong);
+					best.line = i;
+					best.point = (float)j + fraction;
+					best.position = projected;
+					best.outward = tangent * best.direction;
+					best.intersects = separationSq <= positionTolerance * positionTolerance;
 				}
 			}
 		}
 
-		const bool sideStep = targetLine < 0;
-		if (sideStep && !FindStepToNearbyRail(origin, lookDirection, sourceTangent, current, node,
-			targetLine, targetPoint, targetPosition, targetSign)) return false;
+		const bool sideStep = selected.line < 0;
+		const bool stepping = sideStep && FindStepToNearbyRail(origin, lookDirection, sourceTangent, current, node,
+			selected.line, selected.point, selected.position, selected.direction);
+		const XMVECTOR approach = sourceTangent * sign(speed);
+		const Exit& exit = sideStep ? preview : selected;
+		// Check coincidence at the junction itself. A curved approach need
+		// not be perfectly aligned with the final segment yet.
+		if (corner && !stepping && extent > 0.0f && exit.intersects)
+		{
+			const float ahead = XMVectorGetX(XMVector3Dot(exit.position - origin, approach));
+			const XMVECTOR exitUp = OrthogonalizeRailUp(exit.outward, upVector,
+				-approach * XMVectorGetX(XMVector3Dot(upVector, exit.outward)));
+			corner->Aim(approach, exit.outward, exitUp, ahead, extent, travelSpeed);
+		}
+		if (selected.line < 0) return false;
 
-		const XMVECTOR offset = origin - targetPosition;
+		const XMVECTOR offset = origin - selected.position;
 		const float distance = XMVectorGetX(XMVector3Length(offset));
 		// Keep the incoming frame and jump momentum until this step reaches
 		// the turn. Only a gap or a turn from rest needs a longer transfer.
-		const float ahead = -XMVectorGetX(XMVector3Dot(offset, sourceTangent)) * sign(speed);
-		constexpr float positionTolerance = 0.001f;
+		const float ahead = -XMVectorGetX(XMVector3Dot(offset, approach));
 		if (!sideStep && fabsf(speed) > 0.2f && ahead > fabsf(speed) * deltaTime + positionTolerance)
 			return false;
 		railStepOffset = offset;
@@ -2299,15 +2429,15 @@ struct hero_ : AliveCreation {
 			}
 		}
 		lastCrossingDirection = lookDirection;
-		lastCrossingPosition = targetPosition;
-		lineIndex = targetLine;
-		pointIndex = targetPoint;
-		posOnLine = targetPosition;
+		lastCrossingPosition = selected.position;
+		lineIndex = selected.line;
+		pointIndex = selected.point;
+		posOnLine = selected.position;
 		pos = origin;
 		lineTangent = getSmoothTangent();
 		const XMVECTOR incoming = sourceTangent * sign(fabsf(speed) > 0.001f ? speed : speedFactor);
-		const XMVECTOR outgoing = lineTangent * targetSign;
-		speed = fabsf(speed) * targetSign;
+		const XMVECTOR outgoing = lineTangent * selected.direction;
+		speed = fabsf(speed) * selected.direction;
 		railUp = OrthogonalizeRailUp(lineTangent, upVector, -incoming * XMVectorGetX(XMVector3Dot(upVector, outgoing)));
 
 		axisAngle = 0.0f;
@@ -2713,37 +2843,6 @@ struct hero_ : AliveCreation {
 hero_ hero;
 
 
-
-// Round a moving junction in the render pose only. Collisions and branch
-// selection continue to use the exact rail position and full travel budget.
-struct RailCorner
-{
-	static constexpr float duration = 0.11f;
-	XMVECTOR velocityChange = XMVectorZero();
-	float elapsed = duration;
-
-	void Begin(XMVECTOR incoming, const hero_& player, float step)
-	{
-		// Side steps and stationary transfers already have their own easing.
-		if (player.railStepTimeLeft > 0.0f || player.crossingDistanceLeft > 0.0f ||
-			player.gravity.mode || fabsf(player.speed) <= 0.2f) return;
-		const XMVECTOR outgoing = player.lineTangent * player.speed;
-		velocityChange = incoming - outgoing;
-		const XMVECTOR pastNode = player.pos - player.lastCrossingPosition;
-		elapsed = clamp(XMVectorGetX(XMVector3Dot(pastNode, player.lineTangent)) / player.speed, 0.0f, step);
-	}
-
-	XMVECTOR Offset(float step)
-	{
-		if (elapsed >= duration) return XMVectorZero();
-		// Match incoming velocity at the node. Both the correction and
-		// its derivative vanish at the end of the short blend.
-		const float remaining = 1.0f - elapsed / duration;
-		const float scale = elapsed * remaining * remaining * remaining;
-		elapsed += step;
-		return velocityChange * scale;
-	}
-};
 
 struct HeroRenderPose
 {
@@ -4433,11 +4532,10 @@ namespace Loop
 					}
 					else
 					{
-						const XMVECTOR incoming = hero.lineTangent * hero.speed;
-						switchedRail = hero.TrySwitchAtCrossing(look * (float)moveInput, physicsStep);
+						corner.backward = moveInput < 0;
+						switchedRail = hero.TrySwitchAtCrossing(look * (float)moveInput, physicsStep, &corner);
 						const int lineBeforeAdvance = hero.lineIndex;
 						hero.UpdateHeroOnLine(physicsStep);
-						if (switchedRail) corner.Begin(incoming, hero, physicsStep);
 						switchedRail |= !hero.gravity.mode && hero.lineIndex != lineBeforeAdvance;
 					}
 					if (switchedRail)
@@ -4480,7 +4578,7 @@ namespace Loop
 				const XMMATRIX renderBasis = XMMatrixRotationQuaternion(renderHeroPose.rotation);
 				hero.mesh.model = inputController.mouse.getLookMatrix(renderBasis, renderBasis.r[1],
 					deltaTime, hero.changeDirSpeed, hero.mesh, changedRailFrame, hero.speedFactor,
-					hero.turningInAir, gameCamera.horizon.duration);
+					hero.turningInAir, gameCamera.horizon.duration, &corner);
 			}
 
 			// Камеру обновляем каждый кадр, чтобы сглаживание было плавным

@@ -25,34 +25,102 @@ namespace
         Object::BuildLineAABB(line);
     }
 
-    // At a corner only the displayed position is rounded. Spend the same
-    // distance on the rails regardless of the ordering of the exit points.
-    void corner(bool reversed)
+    // A four-way crossing can have either four independent arms or two
+    // uninterrupted lines. Exercise the real branch selection from an approach.
+    void crossroads(bool through, bool reversed, int turn, float speed, bool changeMind = false, float slope = 0)
     {
-        const auto side = XMVectorSet(1, 0, 0, 0);
-        const auto origin = XMVectorZero();
-        rail(0, -forward * 10, origin);
-        rail(1, reversed ? side * 10 : origin, reversed ? origin : side * 10);
+        const auto right = XMVectorSet(cosf(slope), sinf(slope), 0, 0);
+        const auto center = XMVectorZero();
+        Object::starLineList.lineCount = through ? 2 : 4;
+        rail(0, -forward * 10, through ? forward * 10 : center);
+        auto exit = [&](int id, XMVECTOR a, XMVECTOR b) {
+            rail(id, reversed ? b : a, reversed ? a : b);
+        };
+        if (through) exit(1, -right * 10, right * 10);
+        else
+        {
+            exit(1, center, forward * 10);
+            exit(2, center, -right * 10);
+            exit(3, center, right * 10);
+        }
+
+        hero.ResetRailStep();
         hero.lineIndex = 0;
-        hero.pointIndex = 0.99f;
-        hero.speed = 12;
+        const float stride = speed * step;
+        hero.pointIndex = (10 - 10.5f * stride) / (through ? 20.f : 10.f);
+        hero.speed = speed;
+        hero.speedFactor = 1;
         hero.lineTangent = forward;
         hero.railUp = up;
-        hero.ResetRailStep();
         hero.UpdateHeroOnLine(0);
-        assert(hero.TrySwitchAtCrossing(side, step));
-        hero.UpdateHeroOnLine(step);
-        RailCorner blend;
-        blend.Begin(forward * 12, hero, step);
-        assert(distance3(hero.pos, side * 0.1f) < 0.0001f);
-        auto offset = blend.Offset(step);
-        assert(dot3(offset, forward) > 0 && dot3(offset, side) < 0);
-        for (int i = 0; i < 8; ++i)
+        auto& mouse = inputController.mouse;
+        mouse = {};
+        hero.mesh.model = XMMatrixIdentity();
+        mouse.getLookMatrix(hero.mesh.model, up, 0, hero.changeDirSpeed, hero.mesh, true, 1);
+        RailCorner corner;
+        auto previous = hero.pos, heading = forward;
+        const auto target = turn ? right * float(turn) : forward;
+        const int destination = through ? (turn ? 1 : 0) : (turn < 0 ? 2 : turn > 0 ? 3 : 1);
+        for (int tick = 0; tick < 32; ++tick)
         {
-            assert(distance3(offset, origin) < 0.21f);
-            offset = blend.Offset(step);
+            const auto look = changeMind && tick < 10 ? -right : target;
+            const bool switched = hero.TrySwitchAtCrossing(look, step, &corner);
+            hero.UpdateHeroOnLine(step);
+            const auto displayed = hero.pos + corner.Offset(step);
+            mouse.yaw = atan2f(-dot3(look, hero.rightVector), dot3(look, hero.lineTangent));
+            const auto body = hero.mesh.model.r[2];
+            hero.mesh.model = mouse.getLookMatrix(Object::heroOnRails, hero.upVector, step,
+                hero.changeDirSpeed, hero.mesh, switched, sign(hero.speed), false, 0, &corner);
+            const float distance = (tick - 9.5f) * stride;
+            assert(switched == (tick == 10 && destination != 0));
+            assert(hero.lineIndex == (tick < 10 ? 0 : destination));
+            assert(distance3(hero.pos, (tick < 10 ? forward : target) * distance) < 0.0001f);
+            assert(distance3(hero.pos, displayed) < hero.GetRailContactRadius());
+            assert(!hero.gravity.mode && !hero.railEndBraking && !hero.railStepTimeLeft);
+
+            const auto movement = displayed - previous;
+            assert(distance3(displayed, previous) <= stride * 1.4f);
+            if (!changeMind)
+            {
+                if (!turn) assert(distance3(displayed, hero.pos) == 0);
+                if (turn && tick == 9) assert(dot3(displayed, target) > 0.01f);
+                assert(dot3(hero.mesh.model.r[2], target) >= dot3(body, target) - 0.0001f);
+                if (turn && tick == 10) assert(dot3(hero.mesh.model.r[2], target) > 0.4f);
+                assert(dot3(movement, forward) >= -0.0001f && dot3(movement, target) >= -0.0001f);
+                assert(distance3(displayed, previous) <= stride + 0.0001f);
+                const auto next = XMVector3Normalize(movement);
+                assert(dot3(heading, next) > cosf(DegreesToRadians(20)));
+                heading = next;
+            }
+            previous = displayed;
         }
-        assert(XMVector3Equal(offset, origin));
+        assert(distance3(hero.pos, previous) < 0.0001f);
+        assert(dot3(hero.mesh.model.r[2], target) > 0.999f);
+        Object::starLineList.lineCount = 2;
+    }
+
+    // A lateral transfer between parallel lines must keep its own timing.
+    void separateRails()
+    {
+        const auto side = XMVectorSet(1, 0, 0, 0);
+        rail(0, -forward * 10, forward * 10);
+        rail(1, side * 2 - forward * 10, side * 2 + forward * 10);
+        hero.ResetRailStep();
+        hero.lineIndex = 0;
+        hero.pointIndex = 0.5f;
+        hero.lineTangent = forward;
+        hero.railUp = up;
+        hero.speed = 12;
+        hero.UpdateHeroOnLine(0);
+        RailCorner corner;
+        const bool switched = hero.TrySwitchAtCrossing(side, step, &corner);
+        assert(switched && hero.railStepTimeLeft == hero_::RailStepDuration);
+        for (int tick = 0; tick < 15; ++tick)
+        {
+            hero.UpdateHeroOnLine(step);
+            assert(XMVector3Equal(corner.Offset(step), XMVectorZero()));
+        }
+        assert(distance3(hero.pos, side * 2 + forward * 3) < 0.0001f);
     }
 
     // Riding off a curled tip without jumping must preserve the direction
@@ -257,9 +325,17 @@ int main()
     hero.respawnInProgress = hero.gravity.mode = false;
     shortLandingTurn();
     consecutiveTransfers();
+    separateRails();
     for (bool reversed : {false, true})
     {
-        corner(reversed);
+        for (bool through : {false, true})
+            for (float speed : {6.f, 12.f, 19.25f})
+            {
+                for (int turn : {-1, 0, 1}) crossroads(through, reversed, turn, speed);
+                crossroads(through, reversed, 1, speed, false, DegreesToRadians(35));
+                crossroads(through, reversed, 0, speed, true);
+                crossroads(through, reversed, 1, speed, true);
+            }
         for (int fps : {30, 60, 144})
         {
             for (bool loseTarget : {false, true}) jump(fps, reversed, loseTarget);
