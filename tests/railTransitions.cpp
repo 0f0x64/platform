@@ -41,9 +41,9 @@ namespace
         hero.ResetRailStep();
         hero.UpdateHeroOnLine(0);
         assert(hero.TrySwitchAtCrossing(side, step));
-        hero.UpdateHeroOnLine(step);
         RailCorner blend;
         blend.Begin(forward * 12, hero, step);
+        hero.UpdateHeroOnLine(step);
         assert(distance3(hero.pos, side * 0.1f) < 0.0001f);
         auto offset = blend.Offset(step);
         assert(dot3(offset, forward) > 0 && dot3(offset, side) < 0);
@@ -53,6 +53,50 @@ namespace
             offset = blend.Offset(step);
         }
         assert(XMVector3Equal(offset, origin));
+    }
+
+    // Disjoint rails. Look across the gap for a side step, or along the
+    // destination for a close crossing that consumes part of the travel budget.
+    void transfer(bool reversed, XMVECTOR direction, float separation, float speed = 12)
+    {
+        const auto side = XMVectorSet(1, 0, 0, 0);
+        const bool parallel = XMVector3Equal(direction, forward);
+        const auto gap = (parallel ? side : up) * separation;
+        const auto span = direction * (reversed ? -20.f : 20.f);
+        rail(0, -forward * 20, forward * 20);
+        rail(1, gap - span, gap + span);
+        hero.gravity.mode = hero.jump = hero.isCharging = false;
+        hero.lineIndex = 0;
+        hero.pointIndex = 0.5f;
+        hero.speed = speed;
+        hero.speedFactor = 1;
+        hero.lineTangent = forward;
+        hero.railUp = up;
+        hero.ResetRailStep();
+        hero.UpdateHeroOnLine(0);
+        const bool close = separation < hero.GetRailContactRadius();
+        const auto aim = parallel || close ? side : up + side * 0.3f;
+        assert(hero.TrySwitchAtCrossing(aim, step) && hero.lineIndex == 1);
+        assert(close ? hero.crossingDistanceLeft > 0 : hero.railStepTimeLeft > 0);
+        RailCorner blend;
+        auto velocity = forward * speed;
+        auto displayed = hero.pos;
+        blend.Begin(velocity, hero, step);
+        for (int tick = 0; tick < 18; ++tick)
+        {
+            hero.UpdateHeroOnLine(step);
+            const auto next = hero.pos + blend.Offset(step);
+            const auto nextVelocity = (next - displayed) / step;
+            // A one-tick right-angle turn would change velocity by 1.41 times the speed.
+            assert(distance3(nextVelocity, velocity) < 0.85f * speed);
+            assert(distance3(next, hero.pos) <= hero.GetRailContactRadius());
+            if (tick == 0) assert(dot3(nextVelocity, forward) > 0.5f * speed);
+            velocity = nextVelocity;
+            displayed = next;
+        }
+        assert(distance3(displayed, hero.pos) < 0.0001f);
+        assert(distance3(hero.pos, gap + direction * (18 * speed * step - (close ? separation : 0))) < 0.0001f);
+        assert(!hero.gravity.mode && hero.lineIndex == 1);
     }
 
     // Riding off a curled tip without jumping must preserve the direction
@@ -237,6 +281,11 @@ int main()
     for (bool reversed : {false, true})
     {
         corner(reversed);
+        const auto side = XMVectorSet(1, 0, 0, 0);
+        transfer(reversed, forward, 2.f);
+        transfer(reversed, side, 1.5f);
+        transfer(reversed, side, 0.5f);
+        transfer(reversed, XMVector3Normalize(side - forward), 1.5f, 19.25f);
         for (int fps : {30, 60, 144})
         {
             for (bool loseTarget : {false, true}) jump(fps, reversed, loseTarget);

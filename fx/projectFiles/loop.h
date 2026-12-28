@@ -2314,6 +2314,11 @@ struct hero_ : AliveCreation {
 		return true;
 	}
 
+	float CrossingApproachSpeed() const
+	{
+		return max(fabsf(speed), GetRailContactRadius() / RailStepDuration);
+	}
+
 	void UpdateHeroOnLine(float deltaTime)
 	{
 		if (lineIndex < 0 || lineIndex >= Object::starLineList.lineCount) return;
@@ -2333,7 +2338,7 @@ struct hero_ : AliveCreation {
 		// on the chosen rail. A slow or stationary player can still step over.
 		if (crossingDistanceLeft > 0.0f)
 		{
-			const float step = max(remainingDistance, GetRailContactRadius() * deltaTime / RailStepDuration);
+			const float step = CrossingApproachSpeed() * deltaTime;
 			const float approach = min(crossingDistanceLeft, step);
 			crossingDistanceLeft -= approach;
 			remainingDistance = max(0.0f, remainingDistance - approach);
@@ -2712,34 +2717,59 @@ hero_ hero;
 
 
 
-// Round a moving junction in the render pose only. Collisions and branch
-// selection continue to use the exact rail position and full travel budget.
+// Blend changes in travel direction in the displayed pose. The collider,
+// branch choice and distance travelled along each rail are unaffected.
 struct RailCorner
 {
-	static constexpr float duration = 0.11f;
-	XMVECTOR velocityChange = XMVectorZero();
-	float elapsed = duration;
+	XMVECTOR entryDelta = XMVectorZero();
+	XMVECTOR exitDelta = XMVectorZero();
+	float approachTime = 0.0f;
+	float duration = 0.0f;
+	float elapsed = 0.0f;
 
+	// Sample just after the rail choice, before spending this tick's distance.
 	void Begin(XMVECTOR incoming, const hero_& player, float step)
 	{
-		// Side steps and stationary transfers already have their own easing.
-		if (player.railStepTimeLeft > 0.0f || player.crossingDistanceLeft > 0.0f ||
-			player.gravity.mode || fabsf(player.speed) <= 0.2f) return;
 		const XMVECTOR outgoing = player.lineTangent * player.speed;
-		velocityChange = incoming - outgoing;
-		const XMVECTOR pastNode = player.pos - player.lastCrossingPosition;
-		elapsed = clamp(XMVectorGetX(XMVector3Dot(pastNode, player.lineTangent)) / player.speed, 0.0f, step);
+		duration = player.railStepTimeLeft > 0.0f ? hero_::RailStepDuration : 0.11f;
+		elapsed = step;
+		approachTime = 0.0f;
+		XMVECTOR approach = outgoing;
+		if (player.crossingDistanceLeft > 0.0f)
+		{
+			// A close crossing can have a short connecting segment. Ease both
+			// turns, including when the connector takes more than one tick.
+			const float speed = player.CrossingApproachSpeed();
+			approach = -player.railStepOffset * speed;
+			approachTime = player.crossingDistanceLeft / speed;
+		}
+		entryDelta = incoming - approach;
+		exitDelta = approach - outgoing;
+		if (player.railStepTimeLeft > 0.0f)
+		{
+			// Weight peaks at one quarter of the blend. Keep even a fast
+			// turn onto a nearly opposing rail within the collider radius.
+			const float peak = (27.0f / 256.0f) * duration * XMVectorGetX(XMVector3Length(entryDelta));
+			const float radius = player.GetRailContactRadius();
+			if (peak > radius) duration *= radius / peak;
+		}
+	}
+
+	float Weight(float time) const
+	{
+		if (time <= 0.0f || time >= duration) return 0.0f;
+		const float remaining = 1.0f - time / duration;
+		return time * remaining * remaining * remaining;
 	}
 
 	XMVECTOR Offset(float step)
 	{
-		if (elapsed >= duration) return XMVectorZero();
-		// Match incoming velocity at the node. Both the correction and
-		// its derivative vanish at the end of the short blend.
-		const float remaining = 1.0f - elapsed / duration;
-		const float scale = elapsed * remaining * remaining * remaining;
+		if (elapsed >= approachTime + duration) return XMVectorZero();
+		// Match the incoming velocity at each turn, returning to the rail
+		// with zero residual position and velocity.
+		const auto offset = entryDelta * Weight(elapsed) + exitDelta * Weight(elapsed - approachTime);
 		elapsed += step;
-		return velocityChange * scale;
+		return offset;
 	}
 };
 
@@ -4434,8 +4464,8 @@ namespace Loop
 						const XMVECTOR incoming = hero.lineTangent * hero.speed;
 						switchedRail = hero.TrySwitchAtCrossing(look * (float)moveInput, physicsStep);
 						const int lineBeforeAdvance = hero.lineIndex;
-						hero.UpdateHeroOnLine(physicsStep);
 						if (switchedRail) corner.Begin(incoming, hero, physicsStep);
+						hero.UpdateHeroOnLine(physicsStep);
 						switchedRail |= !hero.gravity.mode && hero.lineIndex != lineBeforeAdvance;
 					}
 					if (switchedRail)
