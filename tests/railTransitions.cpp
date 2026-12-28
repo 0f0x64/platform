@@ -11,9 +11,9 @@ namespace
 
     float distance3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Length(a - b)); }
     float dot3(XMVECTOR a, XMVECTOR b) { return XMVectorGetX(XMVector3Dot(a, b)); }
-    float rollStep(XMVECTOR from, XMVECTOR to)
+    float rollStep(XMVECTOR from, XMVECTOR to, XMVECTOR axis)
     {
-        return atan2f(dot3(forward, XMVector3Cross(from, to)), dot3(from, to));
+        return atan2f(dot3(axis, XMVector3Cross(from, to)), dot3(from, to));
     }
 
     void rail(int index, XMVECTOR a, XMVECTOR b)
@@ -116,7 +116,7 @@ namespace
         }
     }
 
-    void jump(int fps, bool reversed, bool loseTarget)
+    void jump(int fps, bool reversed, bool loseTarget, float pitch = 0, float yaw = 0)
     {
         rail(0, -forward * 100, forward * 100);
         const auto span = forward * (reversed ? -100.f : 100.f);
@@ -133,6 +133,8 @@ namespace
         hero.landingCoef = 1;
         hero.UpdateHeroOnLine(0);
         inputController.mouse = {};
+        inputController.mouse.pitch = DegreesToRadians(pitch);
+        inputController.mouse.yaw = DegreesToRadians(yaw);
         inputController.jumpReleased = true;
         inputController.releasedJumpDownTime = 0;
         inputController.jumpKeyUpTime = 600;
@@ -142,6 +144,8 @@ namespace
         cameraFirstFrame = true;
         auto pose = HeroRenderPose::Capture(hero), previous = pose;
         camera.UpdateFollow(0, pose);
+        camera.UpdateView(0, pose, 0);
+        const auto gaze = camera.GetWorldLookDirection(), horizon = camera.finalCameraUp;
         int ticks = 0;
         bool turned = false;
         bool landed = false;
@@ -187,12 +191,16 @@ namespace
             hero.mesh.model = inputController.mouse.getLookMatrix(basis, basis.r[1], 1.f / fps,
                 hero.changeDirSpeed, hero.mesh, contact, hero.speedFactor, hero.turningInAir, camera.horizon.duration);
             camera.UpdateView(1.f / fps, shown, alpha);
-            assert(dot3(camera.GetWorldLookDirection(), forward) > 0.999f);
+            assert(dot3(camera.GetWorldLookDirection(), gaze) > 0.999f);
             assert(dot3(camera.finalCameraUp, oldHorizon) > cosf(DegreesToRadians(420.f / fps)));
             assert(dot3(hero.mesh.model.r[1], oldBody) > cosf(DegreesToRadians(610.f / fps)));
 
-            const float nextCameraRate = rollStep(oldHorizon, camera.finalCameraUp) * fps;
-            const float nextBodyRate = rollStep(oldBody, hero.mesh.model.r[1]) * fps;
+            const float nextCameraRate = rollStep(oldHorizon, camera.finalCameraUp, gaze) * fps;
+            const float nextBodyRate = rollStep(oldBody, hero.mesh.model.r[1], forward) * fps;
+            // This jump accelerates until touchdown. Looking up or across
+            // the rail must not introduce a slowdown midway through the roll.
+            if (!loseTarget && !landed && !contact)
+                assert(fabsf(nextCameraRate) + 0.001f >= fabsf(cameraRate));
             if (contact && !loseTarget)
             {
                 // A zero-speed frame at contact used to restart both turns.
@@ -208,14 +216,14 @@ namespace
                 assert(fabsf(nextCameraRate) <= fabsf(cameraRate) + 0.001f);
                 assert(fabsf(nextBodyRate) <= fabsf(bodyRate) + 0.001f);
                 assert(nextCameraRate * cameraRate >= -0.0001f && nextBodyRate * bodyRate >= -0.0001f);
-                if (fabsf(nextBodyRate) < 0.001f) assert(distance3(camera.finalCameraUp, -up) < 0.001f);
+                if (fabsf(nextBodyRate) < 0.001f) assert(distance3(camera.finalCameraUp, -horizon) < 0.001f);
             }
             cameraRate = nextCameraRate;
             bodyRate = nextBodyRate;
         }
         assert(loseTarget || landed);
         assert(turned && !hero.gravity.mode && hero.lineIndex == (loseTarget ? 0 : 1));
-        assert(dot3(camera.finalCameraUp, up) * (loseTarget ? 1.f : -1.f) > 0.999f);
+        assert(dot3(camera.finalCameraUp, horizon) * (loseTarget ? 1.f : -1.f) > 0.999f);
         assert(hero.speedFactor * hero.speed > 0);
     }
 }
@@ -230,7 +238,12 @@ int main()
     {
         corner(reversed);
         for (int fps : {30, 60, 144})
+        {
             for (bool loseTarget : {false, true}) jump(fps, reversed, loseTarget);
+            jump(fps, reversed, false, -75);
+            jump(fps, reversed, false, 75);
+            jump(fps, reversed, false, 0, 85);
+        }
     }
     geminiRunOff();
     puts("Rail transitions passed");

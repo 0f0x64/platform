@@ -2837,13 +2837,30 @@ struct gameCamera_ {
 		float delta = -airRoll;
 		if (approaching)
 		{
-			const XMMATRIX axes = XMMatrixRotationQuaternion(ApplyAirRoll(view));
 			const XMVECTOR bodyUp = XMMatrixRotationQuaternion(body).r[1];
-			const float x = XMVectorGetX(XMVector3Dot(bodyUp, axes.r[0]));
-			const float y = XMVectorGetX(XMVector3Dot(bodyUp, axes.r[1]));
-			// A body aligned with the view direction has no screen-space up.
-			if (x * x + y * y < 0.01f) return;
-			delta = atan2f(-x, y);
+			const XMMATRIX rail = XMMatrixRotationQuaternion(smoothedHeroRotQ);
+			if (XMVectorGetX(XMVector3Dot(rail.r[1], hero.landingUp)) < -0.999f)
+			{
+				// For a full inversion, measure the bank around the takeoff rail.
+				// Projecting it into a pitched view creates two speed peaks and
+				// can even lose the up vector halfway through the turn.
+				float bank = atan2f(-XMVectorGetX(XMVector3Dot(bodyUp, rail.r[0])),
+					XMVectorGetX(XMVector3Dot(bodyUp, rail.r[1])));
+				// Looking back reverses screen roll. Keep the chosen side of
+				// the half-turn if the player pans across the rail in midair.
+				if (fabsf(airRoll) > 0.0001f) bank = copysignf(bank, airRoll);
+				else if (cosf(inputController.mouse.yaw) < 0.0f) bank = -bank;
+				delta = bank - airRoll;
+			}
+			else
+			{
+				const XMMATRIX axes = XMMatrixRotationQuaternion(ApplyAirRoll(view));
+				const float x = XMVectorGetX(XMVector3Dot(bodyUp, axes.r[0]));
+				const float y = XMVectorGetX(XMVector3Dot(bodyUp, axes.r[1]));
+				// A body aligned with the view direction has no screen-space up.
+				if (x * x + y * y < 0.01f) return;
+				delta = atan2f(-x, y);
+			}
 		}
 		const float limit = DegreesToRadians(300.0f) * dt;
 		const float rollStep = clamp(delta * (1.0f - ::std::exp(-20.0f * dt)), -limit, limit);
