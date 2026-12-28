@@ -137,6 +137,28 @@ namespace
         }
     }
 
+    // On a high jump the body can be almost upright at contact while
+    // the camera still needs the entire landing interval.
+    void shortLandingTurn()
+    {
+        RailTurn turn;
+        const float angle = DegreesToRadians(7), rate = DegreesToRadians(300);
+        turn.Begin(XMQuaternionRotationAxis(forward, angle), XMQuaternionIdentity(),
+            0.46f, -forward * rate, 0.18f);
+        constexpr float dt = 0.001f;
+        turn.Advance(dt);
+        float remaining = angle * turn.Weight();
+        assert(fabsf((angle - remaining) / dt - rate) < 0.03f * rate);
+        for (int i = 0; i < 12; ++i)
+        {
+            turn.Advance(step);
+            const float next = angle * turn.Weight();
+            assert(next >= 0 && next <= remaining);
+            remaining = next;
+        }
+        assert(remaining == 0.f);
+    }
+
     void consecutiveTransfers()
     {
         gameCamera_ camera;
@@ -277,6 +299,7 @@ int main()
     Object::starLineList.lineCount = 2;
     hero.mesh.playStates.resize(16);
     hero.respawnInProgress = hero.gravity.mode = false;
+    shortLandingTurn();
     consecutiveTransfers();
     for (bool reversed : {false, true})
     {

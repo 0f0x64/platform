@@ -80,7 +80,7 @@ struct RailTurn
 			// slope of 1.5 the cubic starts with zero acceleration.
 			const float brakeTime = min(0.42f, 1.5f * angle / speed);
 			duration = max(duration, landingDuration > 0.0f ? landingDuration : brakeTime);
-			startSlope = min(3.0f, speed * duration / angle);
+			startSlope = speed * duration / angle;
 		}
 		firstFrame = startSlope == 0.0f;
 	}
@@ -88,9 +88,11 @@ struct RailTurn
 	float Weight() const
 	{
 		if (elapsed >= duration) return 0.0f;
-		// Cubic Hermite with zero terminal speed and no overshoot. With
-		// zero incoming speed this is the usual inverted smoothstep.
 		const float t = elapsed / duration;
+		// With only a few degrees left the cubic would overshoot. A power
+		// curve preserves the actual incoming rate and still ends at rest.
+		if (startSlope > 3.0f) return powf(1.0f - t, startSlope);
+		// Cubic Hermite reduces to inverted smoothstep for a turn from rest.
 		return (1.0f - t) * (1.0f - t) * (1.0f + (2.0f - startSlope) * t);
 	}
 
